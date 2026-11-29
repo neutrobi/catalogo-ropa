@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
-import { NOMBRE_TIENDA } from "@/lib/config";
+import { DESCRIPCION_TIENDA, NOMBRE_TIENDA } from "@/lib/config";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -8,16 +8,26 @@ const geistSans = Geist({
   subsets: ["latin"],
 });
 
-const descripcion = "Ropa, zapatos y accesorios. Novedades cada día, aparta tu favorito por WhatsApp.";
+const dominioProduccion = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+const urlSitio = dominioProduccion ? `https://${dominioProduccion}` : "http://localhost:3000";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(urlSitio),
   title: NOMBRE_TIENDA,
-  description: descripcion,
+  description: DESCRIPCION_TIENDA,
+  applicationName: NOMBRE_TIENDA,
   openGraph: {
     title: NOMBRE_TIENDA,
-    description: descripcion,
+    siteName: NOMBRE_TIENDA,
+    description: DESCRIPCION_TIENDA,
+    url: "/",
     type: "website",
     locale: "es_MX",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: NOMBRE_TIENDA,
+    description: DESCRIPCION_TIENDA,
   },
 };
 

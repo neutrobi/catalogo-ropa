@@ -1,5 +1,8 @@
 export const NOMBRE_TIENDA = process.env.NEXT_PUBLIC_STORE_NAME?.trim() || 'Catálogo';
 
+export const DESCRIPCION_TIENDA =
+  'Ropa, zapatos y accesorios con novedades cada día. Elige tu favorito y apártalo directo por WhatsApp.';
+
 export const WHATSAPP_NUMBER = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '').replace(/\D/g, '');
 
 export const CATEGORIAS = ['Ropa', 'Zapatos', 'Accesorios'] as const;
