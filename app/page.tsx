@@ -4,22 +4,46 @@ import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { Lock, LogOut, MessageCircle, Plus, RefreshCw, ShoppingBag, X } from 'lucide-react';
 import { supabase, type Producto } from '@/lib/supabase';
-import { CATEGORIAS, NOMBRE_TIENDA, linkWhatsApp, type Categoria } from '@/lib/config';
-import { borrarProducto, cambiarVendido, obtenerProductos } from '@/lib/productos';
+import { CATEGORIAS, NOMBRE_TIENDA, formatearPrecio, linkWhatsApp, mensajeError, type Categoria } from '@/lib/config';
+import {
+  borrarProducto,
+  cambiarVisible,
+  estaAgotado,
+  obtenerProductos,
+  registrarVenta,
+  reordenar,
+  reponerStock,
+  visibleParaClientas,
+} from '@/lib/productos';
 import { Avisos, useAvisos } from '@/components/Avisos';
 import { PanelLogin } from '@/components/PanelLogin';
 import { FormularioProducto } from '@/components/FormularioProducto';
-import { TarjetaProducto } from '@/components/TarjetaProducto';
+import { TarjetaProducto, type AccionesAdmin } from '@/components/TarjetaProducto';
+import { ReporteVentas } from '@/components/ReporteVentas';
+import { VisorImagen } from '@/components/VisorImagen';
 
 type Filtro = 'Todo' | Categoria;
+type FiltroEstado = 'todos' | 'disponibles' | 'agotados' | 'ocultos';
+type Vista = 'catalogo' | 'ventas';
+
+const ESTADOS: { valor: FiltroEstado; texto: string; aplica: (p: Producto) => boolean }[] = [
+  { valor: 'todos', texto: 'Todos', aplica: () => true },
+  { valor: 'disponibles', texto: 'Disponibles', aplica: (p) => p.visible && !estaAgotado(p) },
+  { valor: 'agotados', texto: 'Agotados', aplica: (p) => estaAgotado(p) },
+  { valor: 'ocultos', texto: 'Ocultos', aplica: (p) => !p.visible },
+];
 
 export default function CatalogoPage() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState(false);
   const [filtro, setFiltro] = useState<Filtro>('Todo');
+  const [estado, setEstado] = useState<FiltroEstado>('todos');
+  const [vista, setVista] = useState<Vista>('catalogo');
   const [user, setUser] = useState<User | null>(null);
-  const [panel, setPanel] = useState<'login' | 'nuevo' | null>(null);
+  const [panel, setPanel] = useState<'login' | 'nuevo' | 'editar' | null>(null);
+  const [editando, setEditando] = useState<Producto | null>(null);
+  const [verImagen, setVerImagen] = useState<Producto | null>(null);
   const { avisos, avisar, cerrar } = useAvisos();
 
   function cargar() {
@@ -38,7 +62,11 @@ export default function CatalogoPage() {
       .catch(() => setErrorCarga(true))
       .finally(() => setCargando(false));
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
-    const { data } = supabase.auth.onAuthStateChange((_evento, sesion) => setUser(sesion?.user ?? null));
+    const { data } = supabase.auth.onAuthStateChange((_evento, sesion) => {
+      setUser(sesion?.user ?? null);
+      // Al entrar o salir cambia lo que permite ver la base (ocultos, agotados antiguos).
+      obtenerProductos().then(setProductos).catch(() => {});
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
@@ -50,45 +78,96 @@ export default function CatalogoPage() {
   async function salir() {
     await supabase.auth.signOut();
     setPanel(null);
+    setVista('catalogo');
+    setEstado('todos');
     avisar('exito', 'Sesión cerrada');
   }
 
+  const reemplazar = (actualizado: Producto) =>
+    setProductos((actuales) => reordenar(actuales.map((p) => (p.id === actualizado.id ? actualizado : p))));
+
   function alPublicar(producto: Producto) {
-    setProductos((actuales) => [producto, ...actuales]);
+    setProductos((actuales) => reordenar([producto, ...actuales]));
     setPanel(null);
     setFiltro('Todo');
+    setEstado('todos');
     avisar('exito', 'Artículo publicado');
   }
 
-  async function alternarVendido(producto: Producto) {
-    const vendido = !producto.vendido;
-    const aplicar = (valor: boolean) =>
-      setProductos((actuales) => actuales.map((p) => (p.id === producto.id ? { ...p, vendido: valor } : p)));
-
-    aplicar(vendido);
-    try {
-      await cambiarVendido(producto.id, vendido);
-      avisar('exito', vendido ? 'Marcado como vendido' : 'Disponible de nuevo');
-    } catch {
-      aplicar(producto.vendido);
-      avisar('error', 'No se pudo actualizar. Revisa tu conexión.');
-    }
+  function alEditar(producto: Producto) {
+    reemplazar(producto);
+    setPanel(null);
+    setEditando(null);
+    avisar('exito', 'Cambios guardados');
   }
 
   async function eliminar(producto: Producto) {
     try {
       await borrarProducto(producto);
       setProductos((actuales) => actuales.filter((p) => p.id !== producto.id));
+      setPanel(null);
+      setEditando(null);
       avisar('exito', 'Artículo eliminado');
     } catch {
       avisar('error', 'No se pudo eliminar. Intenta de nuevo.');
     }
   }
 
+  function cerrarPanel() {
+    setPanel(null);
+    setEditando(null);
+  }
+
+  const acciones: AccionesAdmin = {
+    async onVender(producto, cantidad) {
+      try {
+        const actualizado = await registrarVenta(producto.id, cantidad);
+        reemplazar(actualizado);
+        const total = formatearPrecio(producto.precio * cantidad);
+        avisar('exito', estaAgotado(actualizado) ? `Venta de ${total} registrada · Agotado` : `Venta de ${total} registrada`);
+        return true;
+      } catch (e) {
+        avisar('error', mensajeError(e, 'No se pudo registrar la venta.'));
+        return false;
+      }
+    },
+    async onReponer(producto, cantidad) {
+      try {
+        reemplazar(await reponerStock(producto.id, cantidad));
+        avisar('exito', `${cantidad} ${cantidad === 1 ? 'pieza agregada' : 'piezas agregadas'}`);
+        return true;
+      } catch (e) {
+        avisar('error', mensajeError(e, 'No se pudieron agregar las piezas.'));
+        return false;
+      }
+    },
+    async onCambiarVisible(producto) {
+      const visible = !producto.visible;
+      reemplazar({ ...producto, visible });
+      try {
+        await cambiarVisible(producto.id, visible);
+        avisar('exito', visible ? 'Ahora las clientas lo ven' : 'Oculto para las clientas');
+      } catch (e) {
+        reemplazar(producto);
+        avisar('error', mensajeError(e, 'No se pudo actualizar.'));
+      }
+    },
+    onEditar(producto) {
+      setEditando(producto);
+      setPanel('editar');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+  };
+
   const esAdmin = Boolean(user);
-  const disponibles = productos.filter((p) => !p.vendido).length;
-  const visibles = productos.filter((p) => filtro === 'Todo' || p.categoria === filtro);
-  const contar = (f: Filtro) => (f === 'Todo' ? productos.length : productos.filter((p) => p.categoria === f).length);
+  // La base ya filtra para clientas; esto lo refuerza en pantalla.
+  const catalogo = esAdmin ? productos : productos.filter((p) => visibleParaClientas(p));
+  const disponibles = productos.filter((p) => p.visible && !estaAgotado(p)).length;
+  const filtroEstado = ESTADOS.find((e) => e.valor === estado)!;
+  const porEstado = esAdmin ? catalogo.filter(filtroEstado.aplica) : catalogo;
+  const visibles = porEstado.filter((p) => filtro === 'Todo' || p.categoria === filtro);
+  const contar = (f: Filtro) => (f === 'Todo' ? porEstado.length : porEstado.filter((p) => p.categoria === f).length);
+  const enVentas = esAdmin && vista === 'ventas';
 
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50 text-neutral-900">
@@ -106,13 +185,18 @@ export default function CatalogoPage() {
 
           {esAdmin ? (
             <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                onClick={() => setPanel(panel === 'nuevo' ? null : 'nuevo')}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 text-xs font-medium text-white transition hover:bg-neutral-800 active:scale-[0.98]"
-              >
-                {panel === 'nuevo' ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                {panel === 'nuevo' ? 'Cerrar' : 'Nuevo'}
-              </button>
+              {vista === 'catalogo' && (
+                <button
+                  onClick={() => {
+                    setEditando(null);
+                    setPanel(panel ? null : 'nuevo');
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-neutral-900 px-3.5 text-xs font-medium text-white transition hover:bg-neutral-800 active:scale-[0.98]"
+                >
+                  {panel ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                  {panel ? 'Cerrar' : 'Nuevo'}
+                </button>
+              )}
               <button
                 onClick={salir}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
@@ -133,34 +217,91 @@ export default function CatalogoPage() {
           )}
         </div>
 
-        <nav className="no-scrollbar mx-auto flex max-w-5xl gap-2 overflow-x-auto px-4 pb-3 pt-1" aria-label="Categorías">
-          {(['Todo', ...CATEGORIAS] as Filtro[]).map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setFiltro(cat)}
-              aria-pressed={filtro === cat}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition ${
-                filtro === cat
-                  ? 'bg-neutral-900 text-white'
-                  : 'border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300'
-              }`}
-            >
-              {cat}
-              {!cargando && (
-                <span className={filtro === cat ? 'text-white/60' : 'text-neutral-400'}>{contar(cat)}</span>
-              )}
-            </button>
-          ))}
-        </nav>
+        {esAdmin && (
+          <div className="mx-auto max-w-5xl px-4 pb-2 pt-1">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1">
+              {(['catalogo', 'ventas'] as Vista[]).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => {
+                    setVista(v);
+                    setPanel(null);
+                  }}
+                  aria-pressed={vista === v}
+                  className={`h-8 rounded-lg text-sm font-medium transition ${
+                    vista === v ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500'
+                  }`}
+                >
+                  {v === 'catalogo' ? 'Catálogo' : 'Ventas'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!enVentas && (
+          <>
+            {esAdmin && (
+              <nav className="no-scrollbar mx-auto flex max-w-5xl gap-4 overflow-x-auto px-4 pt-1.5" aria-label="Estado">
+                {ESTADOS.map((e) => (
+                  <button
+                    key={e.valor}
+                    onClick={() => setEstado(e.valor)}
+                    aria-pressed={estado === e.valor}
+                    className={`shrink-0 border-b-2 pb-1.5 text-xs font-medium transition ${
+                      estado === e.valor
+                        ? 'border-neutral-900 text-neutral-900'
+                        : 'border-transparent text-neutral-500 hover:text-neutral-700'
+                    }`}
+                  >
+                    {e.texto} <span className="text-neutral-400">{catalogo.filter(e.aplica).length}</span>
+                  </button>
+                ))}
+              </nav>
+            )}
+            <nav className="no-scrollbar mx-auto flex max-w-5xl gap-2 overflow-x-auto px-4 pb-3 pt-2" aria-label="Categorías">
+              {(['Todo', ...CATEGORIAS] as Filtro[]).map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setFiltro(cat)}
+                  aria-pressed={filtro === cat}
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition ${
+                    filtro === cat
+                      ? 'bg-neutral-900 text-white'
+                      : 'border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300'
+                  }`}
+                >
+                  {cat}
+                  {!cargando && (
+                    <span className={filtro === cat ? 'text-white/60' : 'text-neutral-400'}>{contar(cat)}</span>
+                  )}
+                </button>
+              ))}
+            </nav>
+          </>
+        )}
       </header>
 
       {panel === 'login' && !esAdmin && <PanelLogin onCerrar={() => setPanel(null)} />}
-      {panel === 'nuevo' && esAdmin && (
-        <FormularioProducto onPublicado={alPublicar} onCerrar={() => setPanel(null)} />
+      {panel === 'nuevo' && esAdmin && !enVentas && (
+        <FormularioProducto onGuardado={alPublicar} onCerrar={cerrarPanel} />
+      )}
+      {panel === 'editar' && editando && esAdmin && !enVentas && (
+        <FormularioProducto
+          key={editando.id}
+          producto={editando}
+          onGuardado={alEditar}
+          onCerrar={cerrarPanel}
+          onEliminar={eliminar}
+        />
       )}
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-5">
-        {cargando ? (
+        {enVentas ? (
+          <div className="mx-auto max-w-xl">
+            <ReporteVentas onInventarioCambiado={cargar} avisar={avisar} />
+          </div>
+        ) : cargando ? (
           <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4" aria-hidden>
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="animate-pulse">
@@ -185,19 +326,19 @@ export default function CatalogoPage() {
           />
         ) : visibles.length === 0 ? (
           <EstadoVacio
-            titulo={filtro === 'Todo' ? 'Aún no hay artículos' : `Aún no hay artículos en ${filtro}`}
-            texto={esAdmin ? 'Toca “Nuevo” para publicar el primero.' : 'Vuelve pronto, publicamos novedades cada día.'}
+            titulo={
+              esAdmin && estado !== 'todos'
+                ? `No hay artículos ${filtroEstado.texto.toLowerCase()}`
+                : filtro === 'Todo'
+                  ? 'Aún no hay artículos'
+                  : `Aún no hay artículos en ${filtro}`
+            }
+            texto={esAdmin ? 'Toca “Nuevo” para publicar un artículo.' : 'Vuelve pronto, publicamos novedades cada día.'}
           />
         ) : (
           <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
             {visibles.map((p) => (
-              <TarjetaProducto
-                key={p.id}
-                producto={p}
-                esAdmin={esAdmin}
-                onCambiarVendido={alternarVendido}
-                onEliminar={eliminar}
-              />
+              <TarjetaProducto key={p.id} producto={p} admin={esAdmin ? acciones : null} onVerImagen={setVerImagen} />
             ))}
           </div>
         )}
@@ -216,6 +357,10 @@ export default function CatalogoPage() {
             <MessageCircle className="h-4 w-4" /> Escribir por WhatsApp
           </a>
         </footer>
+      )}
+
+      {verImagen && (
+        <VisorImagen producto={verImagen} mostrarApartar={!esAdmin} onCerrar={() => setVerImagen(null)} />
       )}
 
       <Avisos avisos={avisos} cerrar={cerrar} />

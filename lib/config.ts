@@ -8,6 +8,9 @@ export const WHATSAPP_NUMBER = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '').r
 export const CATEGORIAS = ['Ropa', 'Zapatos', 'Accesorios'] as const;
 export type Categoria = (typeof CATEGORIAS)[number];
 
+/** Días que un artículo agotado sigue visible para las clientas (igual que en la política SQL). */
+export const DIAS_AGOTADO_VISIBLE = 3;
+
 const formatoPrecio = new Intl.NumberFormat('es-MX', {
   style: 'currency',
   currency: 'MXN',

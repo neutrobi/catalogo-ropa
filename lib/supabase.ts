@@ -14,5 +14,23 @@ export interface Producto {
   categoria: Categoria;
   talla: string;
   imagen_url: string;
+  /** Se mantiene sincronizado con stock = 0 por compatibilidad. */
   vendido: boolean;
+  /** Piezas disponibles. */
+  stock: number;
+  /** Si es false, las clientas no lo ven. */
+  visible: boolean;
+  /** Momento en que se vendió la última pieza. */
+  agotado_at: string | null;
+}
+
+export interface Venta {
+  id: number;
+  created_at: string;
+  producto_id: string | null;
+  titulo: string;
+  categoria: string | null;
+  cantidad: number;
+  precio_unitario: number;
+  total: number;
 }
