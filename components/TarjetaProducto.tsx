@@ -8,7 +8,7 @@ import { estaAgotado, fechaOcultamiento, linkApartar, visibleParaClientas } from
 import { Contador } from './Contador';
 
 export interface AccionesAdmin {
-  onVender: (producto: Producto, cantidad: number) => Promise<boolean>;
+  onVender: (producto: Producto, cantidad: number, cliente: string) => Promise<boolean>;
   onReponer: (producto: Producto, cantidad: number) => Promise<boolean>;
   onCambiarVisible: (producto: Producto) => Promise<void>;
   onEditar: (producto: Producto) => void;
@@ -161,18 +161,20 @@ function EstadoAdmin({ producto: p }: { producto: Producto }) {
 function PanelesAdmin({ producto: p, admin }: { producto: Producto; admin: AccionesAdmin }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [cantidad, setCantidad] = useState(1);
+  const [cliente, setCliente] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const agotado = estaAgotado(p);
 
   function abrir(siguiente: Panel) {
     setCantidad(1);
+    setCliente('');
     setPanel(siguiente);
   }
 
   async function confirmar() {
     setOcupado(true);
     let listo = true;
-    if (panel === 'vender') listo = await admin.onVender(p, cantidad);
+    if (panel === 'vender') listo = await admin.onVender(p, cantidad, cliente);
     if (panel === 'reponer') listo = await admin.onReponer(p, cantidad);
     setOcupado(false);
     if (listo) setPanel(null);
@@ -215,7 +217,7 @@ function PanelesAdmin({ producto: p, admin }: { producto: Producto; admin: Accio
       </div>
 
       {panel && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-neutral-950/80 p-3 text-center text-white backdrop-blur-[2px]">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-neutral-950/80 p-3 text-center text-white backdrop-blur-[2px]">
           <div>
             <p className="text-sm font-semibold">{panel === 'vender' ? 'Registrar venta' : 'Reponer piezas'}</p>
             <p className="mt-0.5 text-xs text-white/70">
@@ -234,21 +236,35 @@ function PanelesAdmin({ producto: p, admin }: { producto: Producto; admin: Accio
             />
           </div>
 
-          <div className="flex w-full max-w-[10rem] flex-col gap-2">
-            <button
-              onClick={confirmar}
-              disabled={ocupado}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-white text-xs font-semibold text-neutral-900 transition hover:bg-neutral-100 disabled:opacity-70"
-            >
-              {ocupado && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {panel === 'vender' ? 'Registrar' : 'Agregar'}
-            </button>
+          {panel === 'vender' && (
+            <input
+              type="text"
+              value={cliente}
+              onChange={(e) => setCliente(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && !ocupado && confirmar()}
+              placeholder="¿A quién?"
+              aria-label="Nombre de la clienta (opcional)"
+              autoComplete="off"
+              maxLength={60}
+              className="h-9 w-full max-w-[10rem] rounded-full bg-white/15 px-3.5 text-center text-base text-white placeholder:text-white/50 outline-none transition focus:bg-white/25 sm:text-xs"
+            />
+          )}
+
+          <div className="grid w-full max-w-[10rem] grid-cols-2 gap-1.5">
             <button
               onClick={() => setPanel(null)}
               disabled={ocupado}
               className="h-9 rounded-full bg-white/15 text-xs font-medium transition hover:bg-white/25"
             >
               Cancelar
+            </button>
+            <button
+              onClick={confirmar}
+              disabled={ocupado}
+              className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-white text-xs font-semibold text-neutral-900 transition hover:bg-neutral-100 disabled:opacity-70"
+            >
+              {ocupado && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {panel === 'vender' ? 'Registrar' : 'Agregar'}
             </button>
           </div>
         </div>

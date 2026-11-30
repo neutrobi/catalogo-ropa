@@ -225,8 +225,14 @@ export async function actualizarProducto(original: Producto, cambios: CambiosPro
   return normalizar(data);
 }
 
-export async function registrarVenta(id: string, cantidad: number): Promise<Producto> {
-  const { data, error } = await supabase.rpc('registrar_venta', { p_producto_id: id, p_cantidad: cantidad });
+export async function registrarVenta(id: string, cantidad: number, cliente = ''): Promise<Producto> {
+  const nombre = cliente.trim();
+  const { data, error } = await supabase.rpc('registrar_venta', {
+    p_producto_id: id,
+    p_cantidad: cantidad,
+    // Solo se manda si hay nombre, para que funcione también antes de correr 004_ventas_editables.sql.
+    ...(nombre ? { p_cliente: nombre } : {}),
+  });
   if (error) throw error;
   return normalizar(data);
 }

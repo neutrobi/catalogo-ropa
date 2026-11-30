@@ -11,11 +11,42 @@ export async function obtenerVentas(desde: Date): Promise<Venta[]> {
     .limit(10000);
 
   if (error) throw error;
-  return (data ?? []).map((v) => ({
+  return (data ?? []).map(normalizarVenta);
+}
+
+// Valores por defecto si la base todavía no tiene las columnas de 004_ventas_editables.sql.
+function normalizarVenta(v: Venta): Venta {
+  const total = Number(v.total);
+  return {
     ...v,
     precio_unitario: Number(v.precio_unitario),
-    total: Number(v.total),
-  }));
+    total,
+    pagado: v.pagado == null ? total : Number(v.pagado),
+    cliente: v.cliente?.trim() || null,
+  };
+}
+
+/** Lo que falta por cobrar de una venta. */
+export const pendienteDe = (v: Venta) => Math.max(0, Math.round((v.total - v.pagado) * 100) / 100);
+
+/** Precio de lista de la venta (sin descuento). */
+export const precioLista = (v: Venta) => v.cantidad * v.precio_unitario;
+
+export interface CambiosVenta {
+  cliente: string;
+  total: number;
+  pagado: number;
+}
+
+export async function actualizarVenta(id: number, cambios: CambiosVenta): Promise<Venta> {
+  const { data, error } = await supabase
+    .from('ventas')
+    .update({ cliente: cambios.cliente.trim() || null, total: cambios.total, pagado: cambios.pagado })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) throw error;
+  return normalizarVenta(data);
 }
 
 export async function cancelarVenta(id: number) {
@@ -53,6 +84,8 @@ export function inicioHistorial(ahora = new Date()) {
 export interface Resumen {
   inicio: Date;
   total: number;
+  /** Lo que falta por cobrar de las ventas del periodo. */
+  pendiente: number;
   piezas: number;
   ventas: Venta[];
 }
@@ -63,6 +96,7 @@ export function agrupar(ventas: Venta[], periodo: Periodo, ahora = new Date()): 
   const grupos: Resumen[] = Array.from({ length: CANTIDAD_PERIODOS[periodo] }, (_, i) => ({
     inicio: moverPeriodo(actual, periodo, -i),
     total: 0,
+    pendiente: 0,
     piezas: 0,
     ventas: [],
   }));
@@ -72,6 +106,7 @@ export function agrupar(ventas: Venta[], periodo: Periodo, ahora = new Date()): 
     const g = porClave.get(inicioDePeriodo(new Date(v.created_at), periodo).getTime());
     if (!g) continue;
     g.total += v.total;
+    g.pendiente += pendienteDe(v);
     g.piezas += v.cantidad;
     g.ventas.push(v);
   }

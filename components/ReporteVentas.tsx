@@ -1,19 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2, RefreshCw, TrendingDown, TrendingUp, Undo2 } from 'lucide-react';
+import { AlertCircle, Loader2, Pencil, RefreshCw, TrendingDown, TrendingUp, Undo2 } from 'lucide-react';
 import type { Venta } from '@/lib/supabase';
 import { formatearPrecio, mensajeError } from '@/lib/config';
 import {
   NOMBRE_ACTUAL,
   NOMBRE_ANTERIOR,
+  actualizarVenta,
   agrupar,
   cancelarVenta,
+  pendienteDe,
+  precioLista,
   etiquetaPeriodo,
   inicioHistorial,
   obtenerVentas,
   type Periodo,
 } from '@/lib/ventas';
+import { claseBotonPrimario, claseBotonSecundario, claseCampo, claseEtiqueta } from './estilos';
 
 interface Props {
   /** Se llama cuando cambia el inventario (al cancelar una venta). */
@@ -53,6 +57,10 @@ export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
       .finally(() => setCargando(false));
   }
 
+  function alActualizar(venta: Venta) {
+    setVentas((actuales) => actuales.map((v) => (v.id === venta.id ? venta : v)));
+  }
+
   async function deshacer(venta: Venta) {
     try {
       await cancelarVenta(venta.id);
@@ -70,6 +78,18 @@ export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
   const maximo = Math.max(...grupos.map((g) => g.total), 1);
   const cambio = anterior && anterior.total > 0 ? ((elegido.total - anterior.total) / anterior.total) * 100 : null;
   const nombreElegido = seleccion === 0 ? NOMBRE_ACTUAL[periodo] : etiquetaPeriodo(elegido.inicio, periodo);
+  const porCobrar = ventas.filter((v) => pendienteDe(v) > 0);
+  const totalPorCobrar = porCobrar.reduce((suma, v) => suma + pendienteDe(v), 0);
+  const fila = (v: Venta, conFecha: boolean) => (
+    <FilaVenta
+      key={v.id}
+      venta={v}
+      conFecha={conFecha}
+      onDeshacer={deshacer}
+      onActualizada={alActualizar}
+      avisar={avisar}
+    />
+  );
 
   return (
     <div className="space-y-5">
@@ -127,7 +147,24 @@ export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
                 </span>
               )}
             </div>
+            {elegido.pendiente > 0 && (
+              <p className="mt-3 border-t border-white/10 pt-3 text-sm text-amber-200">
+                Cobrado {formatearPrecio(elegido.total - elegido.pendiente)} · Por cobrar{' '}
+                <span className="font-semibold">{formatearPrecio(elegido.pendiente)}</span>
+              </p>
+            )}
           </section>
+
+          {/* Ventas con pago pendiente (de todo el historial) */}
+          {porCobrar.length > 0 && (
+            <section className="rounded-2xl border border-amber-200 bg-amber-50/60">
+              <h2 className="flex items-baseline justify-between gap-3 px-5 pb-2 pt-4 text-xs font-medium uppercase tracking-[0.14em] text-amber-800">
+                <span>Por cobrar</span>
+                <span className="text-sm normal-case tracking-normal tabular-nums">{formatearPrecio(totalPorCobrar)}</span>
+              </h2>
+              <ul className="divide-y divide-amber-100">{porCobrar.map((v) => fila(v, true))}</ul>
+            </section>
+          )}
 
           {/* Historial */}
           <section className="rounded-2xl border border-neutral-200 bg-white p-2">
@@ -173,11 +210,7 @@ export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
             {elegido.ventas.length === 0 ? (
               <p className="px-5 pb-5 pt-1 text-sm text-neutral-500">Sin ventas en este periodo.</p>
             ) : (
-              <ul className="divide-y divide-neutral-100">
-                {elegido.ventas.map((v) => (
-                  <FilaVenta key={v.id} venta={v} conFecha={periodo !== 'dia'} onDeshacer={deshacer} />
-                ))}
-              </ul>
+              <ul className="divide-y divide-neutral-100">{elegido.ventas.map((v) => fila(v, periodo !== 'dia'))}</ul>
             )}
           </section>
         </>
@@ -190,19 +223,27 @@ function FilaVenta({
   venta: v,
   conFecha,
   onDeshacer,
+  onActualizada,
+  avisar,
 }: {
   venta: Venta;
   conFecha: boolean;
   onDeshacer: (v: Venta) => Promise<void>;
+  onActualizada: (v: Venta) => void;
+  avisar: Props['avisar'];
 }) {
-  const [confirmando, setConfirmando] = useState(false);
+  const [modo, setModo] = useState<'ver' | 'editar' | 'cancelar'>('ver');
   const [ocupado, setOcupado] = useState(false);
+  const confirmando = modo === 'cancelar';
+  const pendiente = pendienteDe(v);
+  const lista = precioLista(v);
+  const conDescuento = v.total < lista;
 
   async function confirmar() {
     setOcupado(true);
     await onDeshacer(v);
     setOcupado(false);
-    setConfirmando(false);
+    setModo('ver');
   }
 
   return (
@@ -210,31 +251,72 @@ function FilaVenta({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{v.titulo}</p>
+          {v.cliente && <p className="truncate text-xs font-medium text-neutral-700">{v.cliente}</p>}
           <p className="mt-0.5 text-xs text-neutral-500">
             {v.cantidad} × {formatearPrecio(v.precio_unitario)} ·{' '}
             {(conFecha ? fmtDiaHora : fmtHora).format(new Date(v.created_at))}
           </p>
+          {(conDescuento || pendiente > 0) && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {conDescuento && (
+                <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+                  Descuento {formatearPrecio(lista - v.total)}
+                </span>
+              )}
+              {pendiente > 0 && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  Debe {formatearPrecio(pendiente)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <span className="text-sm font-semibold tabular-nums">{formatearPrecio(v.total)}</span>
-          {!confirmando && (
-            <button
-              onClick={() => setConfirmando(true)}
-              className="ml-1 inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700"
-              aria-label={`Cancelar venta de ${v.titulo}`}
-              title="Cancelar venta"
-            >
-              <Undo2 className="h-4 w-4" />
-            </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <div className="text-right">
+            <p className="text-sm font-semibold tabular-nums">{formatearPrecio(v.total)}</p>
+            {conDescuento && (
+              <p className="text-[11px] text-neutral-400 line-through tabular-nums">{formatearPrecio(lista)}</p>
+            )}
+          </div>
+          {modo === 'ver' && (
+            <>
+              <button
+                onClick={() => setModo('editar')}
+                className="ml-1 inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700"
+                aria-label={`Editar venta de ${v.titulo}`}
+                title="Editar venta"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => setModo('cancelar')}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700"
+                aria-label={`Cancelar venta de ${v.titulo}`}
+                title="Cancelar venta"
+              >
+                <Undo2 className="h-4 w-4" />
+              </button>
+            </>
           )}
         </div>
       </div>
+      {modo === 'editar' && (
+        <EditorVenta
+          venta={v}
+          onCerrar={() => setModo('ver')}
+          onGuardada={(actualizada) => {
+            onActualizada(actualizada);
+            setModo('ver');
+            avisar('exito', 'Venta actualizada');
+          }}
+        />
+      )}
       {confirmando && (
         <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl bg-neutral-100 px-3 py-2">
           <p className="text-xs text-neutral-700">¿Cancelar y devolver las piezas?</p>
           <div className="flex shrink-0 gap-1.5">
             <button
-              onClick={() => setConfirmando(false)}
+              onClick={() => setModo('ver')}
               disabled={ocupado}
               className="h-8 rounded-full px-3 text-xs font-medium text-neutral-600 hover:bg-white"
             >
@@ -251,5 +333,131 @@ function FilaVenta({
         </div>
       )}
     </li>
+  );
+}
+
+const aNumero = (texto: string) => Number(texto.replace(/[$,\s]/g, ''));
+const aTexto = (n: number) => String(Math.round(n * 100) / 100);
+
+/** Edita clienta, total cobrado (descuentos) y lo pagado (pagos parciales). */
+function EditorVenta({
+  venta: v,
+  onCerrar,
+  onGuardada,
+}: {
+  venta: Venta;
+  onCerrar: () => void;
+  onGuardada: (v: Venta) => void;
+}) {
+  const lista = precioLista(v);
+  const [cliente, setCliente] = useState(v.cliente ?? '');
+  const [total, setTotal] = useState(aTexto(v.total));
+  const [pagado, setPagado] = useState(aTexto(v.pagado));
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const totalNum = aNumero(total);
+  const pagadoNum = aNumero(pagado);
+  const debe = Number.isFinite(totalNum) && Number.isFinite(pagadoNum) ? totalNum - pagadoNum : 0;
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!Number.isFinite(totalNum) || totalNum < 0) return setError('Escribe un total válido.');
+    if (!Number.isFinite(pagadoNum) || pagadoNum < 0) return setError('Escribe cuánto ha pagado.');
+    if (pagadoNum > totalNum) return setError('Lo pagado no puede ser mayor que el total.');
+
+    setGuardando(true);
+    setError(null);
+    try {
+      onGuardada(await actualizarVenta(v.id, { cliente, total: totalNum, pagado: pagadoNum }));
+    } catch (err) {
+      setError(mensajeError(err, 'No se pudo guardar la venta.'));
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <form onSubmit={guardar} noValidate className="mt-3 space-y-3 rounded-xl bg-neutral-50 p-3">
+      <div>
+        <label htmlFor={`cliente-${v.id}`} className={claseEtiqueta}>
+          Clienta <span className="font-normal text-neutral-400">(opcional)</span>
+        </label>
+        <input
+          id={`cliente-${v.id}`}
+          type="text"
+          value={cliente}
+          onChange={(e) => setCliente(e.target.value)}
+          placeholder="Nombre"
+          maxLength={60}
+          autoComplete="off"
+          className={claseCampo}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor={`total-${v.id}`} className={claseEtiqueta}>Total cobrado</label>
+          <CampoDinero id={`total-${v.id}`} valor={total} onCambio={setTotal} />
+          {totalNum !== lista && (
+            <button
+              type="button"
+              onClick={() => setTotal(aTexto(lista))}
+              className="mt-1 text-[11px] font-medium text-neutral-500 underline-offset-2 hover:underline"
+            >
+              Precio de lista {formatearPrecio(lista)}
+            </button>
+          )}
+        </div>
+        <div>
+          <label htmlFor={`pagado-${v.id}`} className={claseEtiqueta}>Ha pagado</label>
+          <CampoDinero id={`pagado-${v.id}`} valor={pagado} onCambio={setPagado} />
+          {pagadoNum !== totalNum && Number.isFinite(totalNum) && (
+            <button
+              type="button"
+              onClick={() => setPagado(total)}
+              className="mt-1 text-[11px] font-medium text-neutral-500 underline-offset-2 hover:underline"
+            >
+              Pagó todo
+            </button>
+          )}
+        </div>
+      </div>
+
+      {debe > 0 && (
+        <p className="text-xs font-medium text-amber-800">Queda debiendo {formatearPrecio(debe)}</p>
+      )}
+
+      {error && (
+        <p role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {error}
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={onCerrar} disabled={guardando} className={claseBotonSecundario}>
+          Cancelar
+        </button>
+        <button type="submit" disabled={guardando} className={claseBotonPrimario}>
+          {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Guardar'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function CampoDinero({ id, valor, onCambio }: { id: string; valor: string; onCambio: (v: string) => void }) {
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400">$</span>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        value={valor}
+        onChange={(e) => onCambio(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        className={`${claseCampo} pl-7`}
+      />
+    </div>
   );
 }

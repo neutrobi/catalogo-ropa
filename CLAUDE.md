@@ -42,12 +42,15 @@ Las migraciones están en `supabase/` y se corren a mano en el SQL Editor; Claud
 |---|---|---|
 | `002_inventario_y_ventas.sql` | `stock`, `visible`, `agotado_at`; tabla `ventas`; funciones `registrar_venta`, `reponer_stock`, `cancelar_venta`; política RLS para clientas | Aplicada |
 | `003_varias_fotos.sql` | Columna `imagenes text[]` (máx. 3); `imagen_url` = portada | Aplicada |
+| `004_ventas_editables.sql` | `ventas.cliente`, `ventas.pagado`; `total` deja de ser calculado (descuentos); `registrar_venta` recibe `p_cliente` | Pendiente |
 
 Reglas importantes:
 - **Clientas (rol `anon`):** la política RLS solo deja ver artículos `visible` que tengan piezas o que se hayan agotado hace
   menos de 3 días (`DIAS_AGOTADO_VISIBLE` en `lib/config.ts` debe coincidir con el SQL).
 - `vendido` se mantiene sincronizado con `stock = 0` por compatibilidad.
 - `imagen_url` siempre es igual a `imagenes[0]`. El mensaje de WhatsApp usa la portada.
+- Ventas: `total` es lo cobrado (puede llevar descuento) y `pagado` es lo que ya pagó la clienta (`pagado <= total`).
+  Lo que falta por cobrar es `total - pagado`. La cantidad no se edita: para corregirla se cancela la venta.
 - Si una migración agrega columnas, `normalizar()` en `lib/productos.ts` pone valores por defecto para que la app
   no falle antes de correr el SQL.
 
@@ -80,5 +83,6 @@ Reglas importantes:
 3. Marca LucyShop, metadatos Open Graph e imagen para compartir.
 4. Inventario por piezas, ocultar/mostrar, agotados visibles 3 días, reporte de ventas, edición y visor de fotos.
 5. Hasta 3 fotos por artículo con carrusel en la tarjeta y en el visor.
+6. Ventas editables: nombre de la clienta, descuentos y pagos parciales con sección «Por cobrar».
 
 Pendiente sugerido: agregar la URL de producción en Supabase → Authentication → URL Configuration, si aún no está.

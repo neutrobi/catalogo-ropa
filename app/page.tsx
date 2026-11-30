@@ -119,12 +119,16 @@ export default function CatalogoPage() {
   }
 
   const acciones: AccionesAdmin = {
-    async onVender(producto, cantidad) {
+    async onVender(producto, cantidad, cliente) {
       try {
-        const actualizado = await registrarVenta(producto.id, cantidad);
+        const actualizado = await registrarVenta(producto.id, cantidad, cliente);
         reemplazar(actualizado);
         const total = formatearPrecio(producto.precio * cantidad);
-        avisar('exito', estaAgotado(actualizado) ? `Venta de ${total} registrada · Agotado` : `Venta de ${total} registrada`);
+        const aQuien = cliente.trim() ? ` a ${cliente.trim()}` : '';
+        avisar(
+          'exito',
+          `Venta de ${total}${aQuien} registrada${estaAgotado(actualizado) ? ' · Agotado' : ''}`
+        );
         return true;
       } catch (e) {
         avisar('error', mensajeError(e, 'No se pudo registrar la venta.'));

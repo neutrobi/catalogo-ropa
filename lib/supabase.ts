@@ -35,5 +35,10 @@ export interface Venta {
   categoria: string | null;
   cantidad: number;
   precio_unitario: number;
+  /** Lo que se cobró en total (puede ser menor a cantidad × precio si hubo descuento). */
   total: number;
+  /** Lo que la clienta ya pagó; si es menor que el total, debe la diferencia. */
+  pagado: number;
+  /** Nombre de la clienta (opcional). */
+  cliente: string | null;
 }
