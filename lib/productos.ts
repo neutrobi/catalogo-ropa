@@ -9,8 +9,11 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 function normalizar(fila: Partial<Producto> & Pick<Producto, 'id'>): Producto {
   const p = fila as Producto;
   const stock = typeof p.stock === 'number' ? p.stock : p.vendido ? 0 : 1;
+  const imagenes = Array.isArray(p.imagenes) && p.imagenes.length > 0 ? p.imagenes : [p.imagen_url];
   return {
     ...p,
+    imagenes,
+    imagen_url: imagenes[0],
     precio: Number(p.precio),
     stock,
     visible: p.visible ?? true,
@@ -105,17 +108,52 @@ async function prepararImagen(archivo: File): Promise<File> {
   });
 }
 
-export interface NuevoProducto {
-  archivo: File;
+export const MAX_FOTOS = 3;
+
+/** Una foto del formulario: la URL de una que ya está guardada o un archivo nuevo por subir. */
+export type FotoProducto = string | File;
+
+interface DatosProducto {
   titulo: string;
   precio: number;
   categoria: Categoria;
   talla: string;
   stock: number;
+  /** De 1 a 3 fotos en orden; la primera es la portada. */
+  fotos: FotoProducto[];
+}
+
+export type NuevoProducto = DatosProducto;
+export type CambiosProducto = DatosProducto;
+
+/** Sube los archivos nuevos y devuelve las URLs en el mismo orden, más las rutas subidas por si hay que deshacer. */
+async function resolverFotos(fotos: FotoProducto[]) {
+  const subidas: string[] = [];
+  try {
+    const urls: string[] = [];
+    for (const foto of fotos.slice(0, MAX_FOTOS)) {
+      if (typeof foto === 'string') {
+        urls.push(foto);
+      } else {
+        const { ruta, url } = await subirImagen(foto);
+        subidas.push(ruta);
+        urls.push(url);
+      }
+    }
+    return { urls, subidas };
+  } catch (err) {
+    await quitarDeStorage(subidas);
+    throw err;
+  }
+}
+
+async function quitarDeStorage(rutas: (string | null)[]) {
+  const validas = rutas.filter((r): r is string => Boolean(r));
+  if (validas.length) await supabase.storage.from(BUCKET).remove(validas);
 }
 
 export async function publicarProducto(nuevo: NuevoProducto): Promise<Producto> {
-  const { ruta, url } = await subirImagen(nuevo.archivo);
+  const { urls, subidas } = await resolverFotos(nuevo.fotos);
 
   const { data, error } = await supabase
     .from('productos')
@@ -124,7 +162,8 @@ export async function publicarProducto(nuevo: NuevoProducto): Promise<Producto> 
       precio: nuevo.precio,
       categoria: nuevo.categoria,
       talla: nuevo.talla,
-      imagen_url: url,
+      imagen_url: urls[0],
+      imagenes: urls,
       stock: nuevo.stock,
       visible: true,
       vendido: false,
@@ -134,7 +173,7 @@ export async function publicarProducto(nuevo: NuevoProducto): Promise<Producto> 
 
   if (error) {
     // Evita dejar fotos huérfanas en Storage si falla el registro.
-    await supabase.storage.from(BUCKET).remove([ruta]);
+    await quitarDeStorage(subidas);
     throw error;
   }
   return normalizar(data);
@@ -151,18 +190,8 @@ async function subirImagen(archivo: File) {
   return { ruta, url: supabase.storage.from(BUCKET).getPublicUrl(ruta).data.publicUrl };
 }
 
-export interface CambiosProducto {
-  titulo: string;
-  precio: number;
-  categoria: Categoria;
-  talla: string;
-  stock: number;
-  /** Foto nueva (opcional). */
-  archivo?: File | null;
-}
-
 export async function actualizarProducto(original: Producto, cambios: CambiosProducto): Promise<Producto> {
-  const nueva = cambios.archivo ? await subirImagen(cambios.archivo) : null;
+  const { urls, subidas } = await resolverFotos(cambios.fotos);
 
   // Si cambia de "con piezas" a "sin piezas" se marca la fecha en que se agotó, y al revés se limpia.
   const agotado = cambios.stock === 0;
@@ -178,22 +207,21 @@ export async function actualizarProducto(original: Producto, cambios: CambiosPro
       stock: cambios.stock,
       vendido: agotado,
       agotado_at,
-      ...(nueva ? { imagen_url: nueva.url } : {}),
+      imagen_url: urls[0],
+      imagenes: urls,
     })
     .eq('id', original.id)
     .select()
     .single();
 
   if (error) {
-    if (nueva) await supabase.storage.from(BUCKET).remove([nueva.ruta]);
+    await quitarDeStorage(subidas);
     throw error;
   }
 
-  // La foto anterior ya no se usa.
-  if (nueva) {
-    const anterior = rutaDesdeUrl(original.imagen_url);
-    if (anterior) await supabase.storage.from(BUCKET).remove([anterior]);
-  }
+  // Borra del Storage las fotos que se quitaron del artículo.
+  const quitadas = original.imagenes.filter((url) => !urls.includes(url));
+  await quitarDeStorage(quitadas.map(rutaDesdeUrl)).catch(() => {});
   return normalizar(data);
 }
 
@@ -224,6 +252,5 @@ export async function borrarProducto(producto: Producto) {
   const { error } = await supabase.from('productos').delete().eq('id', producto.id);
   if (error) throw error;
 
-  const ruta = rutaDesdeUrl(producto.imagen_url);
-  if (ruta) await supabase.storage.from(BUCKET).remove([ruta]);
+  await quitarDeStorage(producto.imagenes.map(rutaDesdeUrl)).catch(() => {});
 }

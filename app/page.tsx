@@ -43,7 +43,7 @@ export default function CatalogoPage() {
   const [user, setUser] = useState<User | null>(null);
   const [panel, setPanel] = useState<'login' | 'nuevo' | 'editar' | null>(null);
   const [editando, setEditando] = useState<Producto | null>(null);
-  const [verImagen, setVerImagen] = useState<Producto | null>(null);
+  const [verImagen, setVerImagen] = useState<{ producto: Producto; indice: number } | null>(null);
   const { avisos, avisar, cerrar } = useAvisos();
 
   function cargar() {
@@ -338,7 +338,8 @@ export default function CatalogoPage() {
         ) : (
           <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
             {visibles.map((p) => (
-              <TarjetaProducto key={p.id} producto={p} admin={esAdmin ? acciones : null} onVerImagen={setVerImagen} />
+              <TarjetaProducto key={p.id} producto={p} admin={esAdmin ? acciones : null} onVerImagen={(producto, indice) => setVerImagen({ producto, indice })}
+              />
             ))}
           </div>
         )}
@@ -360,7 +361,12 @@ export default function CatalogoPage() {
       )}
 
       {verImagen && (
-        <VisorImagen producto={verImagen} mostrarApartar={!esAdmin} onCerrar={() => setVerImagen(null)} />
+        <VisorImagen
+          producto={verImagen.producto}
+          indiceInicial={verImagen.indice}
+          mostrarApartar={!esAdmin}
+          onCerrar={() => setVerImagen(null)}
+        />
       )}
 
       <Avisos avisos={avisos} cerrar={cerrar} />

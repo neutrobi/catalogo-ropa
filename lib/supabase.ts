@@ -13,7 +13,10 @@ export interface Producto {
   precio: number;
   categoria: Categoria;
   talla: string;
+  /** Foto de portada (siempre igual a imagenes[0]). */
   imagen_url: string;
+  /** De 1 a 3 fotos; la primera es la portada. */
+  imagenes: string[];
   /** Se mantiene sincronizado con stock = 0 por compatibilidad. */
   vendido: boolean;
   /** Piezas disponibles. */

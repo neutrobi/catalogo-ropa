@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, ImageIcon, Loader2, Trash2 } from 'lucide-react';
+import { AlertCircle, Camera, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import type { Producto } from '@/lib/supabase';
 import { CATEGORIAS, mensajeError, type Categoria } from '@/lib/config';
-import { actualizarProducto, publicarProducto } from '@/lib/productos';
+import { MAX_FOTOS, actualizarProducto, publicarProducto, type FotoProducto } from '@/lib/productos';
 import { Contador } from './Contador';
 import { claseBotonPrimario, claseBotonSecundario, claseCampo, claseEtiqueta } from './estilos';
 
@@ -17,12 +17,19 @@ interface Props {
   onEliminar?: (producto: Producto) => Promise<void>;
 }
 
+interface FotoForm {
+  id: string;
+  foto: FotoProducto;
+  /** URL para la miniatura (la pública o una local blob:). */
+  vista: string;
+}
+
 export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar }: Props) {
   const editando = Boolean(producto);
 
-  const [archivo, setArchivo] = useState<File | null>(null);
-  const [vistaPrevia, setVistaPrevia] = useState<string | null>(producto?.imagen_url ?? null);
-  const [vistaFallo, setVistaFallo] = useState(false);
+  const [fotos, setFotos] = useState<FotoForm[]>(() =>
+    (producto?.imagenes ?? []).map((url) => ({ id: url, foto: url, vista: url }))
+  );
   const [titulo, setTitulo] = useState(producto?.titulo ?? '');
   const [precio, setPrecio] = useState(producto ? String(producto.precio) : '');
   const [categoria, setCategoria] = useState<Categoria>(producto?.categoria ?? 'Ropa');
@@ -32,37 +39,59 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
   const [confirmandoBorrado, setConfirmandoBorrado] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const urlLocal = useRef<string | null>(null);
-  useEffect(() => () => {
-    if (urlLocal.current) URL.revokeObjectURL(urlLocal.current);
+  // Vistas previas locales (blob:) que hay que liberar al cerrar el formulario.
+  const urlsLocales = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const urls = urlsLocales.current;
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, []);
 
-  function elegirFoto(f: File | null) {
-    if (!f) return;
-    if (urlLocal.current) URL.revokeObjectURL(urlLocal.current);
-    urlLocal.current = URL.createObjectURL(f);
-    setArchivo(f);
-    setVistaPrevia(urlLocal.current);
-    setVistaFallo(false);
-    setError(null);
+  function agregarFotos(lista: FileList | null) {
+    if (!lista?.length) return;
+    const espacio = MAX_FOTOS - fotos.length;
+    const nuevas = Array.from(lista)
+      .slice(0, espacio)
+      .map((archivo) => {
+        const vista = URL.createObjectURL(archivo);
+        urlsLocales.current.add(vista);
+        return { id: vista, foto: archivo, vista };
+      });
+    setFotos((actuales) => [...actuales, ...nuevas].slice(0, MAX_FOTOS));
+    setError(lista.length > espacio ? `Solo caben ${MAX_FOTOS} fotos por artículo.` : null);
+  }
+
+  function quitarFoto(id: string) {
+    setFotos((actuales) => actuales.filter((f) => f.id !== id));
+  }
+
+  function hacerPortada(id: string) {
+    setFotos((actuales) => {
+      const elegida = actuales.find((f) => f.id === id);
+      return elegida ? [elegida, ...actuales.filter((f) => f.id !== id)] : actuales;
+    });
   }
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     const precioNum = Number(precio.replace(/[$,\s]/g, ''));
 
-    if (!archivo && !editando) return setError('Agrega una foto del artículo.');
+    if (fotos.length === 0) return setError('Agrega al menos una foto del artículo.');
     if (!titulo.trim()) return setError('Escribe un nombre para el artículo.');
     if (!Number.isFinite(precioNum) || precioNum <= 0) return setError('Escribe un precio válido.');
 
-    const datos = { titulo: titulo.trim(), precio: precioNum, categoria, talla: talla.trim(), stock: piezas };
+    const datos = {
+      titulo: titulo.trim(),
+      precio: precioNum,
+      categoria,
+      talla: talla.trim(),
+      stock: piezas,
+      fotos: fotos.map((f) => f.foto),
+    };
 
     setEnviando(true);
     setError(null);
     try {
-      const guardado = producto
-        ? await actualizarProducto(producto, { ...datos, archivo })
-        : await publicarProducto({ ...datos, archivo: archivo! });
+      const guardado = producto ? await actualizarProducto(producto, datos) : await publicarProducto(datos);
       onGuardado(guardado);
     } catch (err) {
       setError(mensajeError(err, editando ? 'No se pudieron guardar los cambios.' : 'No se pudo publicar el artículo.'));
@@ -83,42 +112,64 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
       <form onSubmit={guardar} noValidate className="mx-auto max-w-md space-y-4 px-4 py-5">
         <h2 className="text-base font-semibold">{editando ? 'Editar artículo' : 'Nuevo artículo'}</h2>
 
-        <div className="flex gap-4">
-          <label className="relative flex aspect-[3/4] w-28 shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 text-neutral-500 transition hover:border-neutral-400">
-            {vistaPrevia && !vistaFallo ? (
-              <>
+        <div>
+          <span className={claseEtiqueta}>
+            Fotos <span className="font-normal text-neutral-400">(hasta {MAX_FOTOS}; la primera es la portada)</span>
+          </span>
+          <div className="grid grid-cols-3 gap-2">
+            {fotos.map((f, i) => (
+              <div key={f.id} className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-neutral-100">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={vistaPrevia}
-                  alt="Vista previa"
-                  onError={() => setVistaFallo(true)}
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-                <span className="absolute inset-x-1.5 bottom-1.5 rounded-lg bg-black/60 py-1 text-center text-[11px] font-medium text-white">
-                  Cambiar foto
+                <img src={f.vista} alt={`Foto ${i + 1}`} className="h-full w-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => quitarFoto(f.id)}
+                  disabled={enviando}
+                  className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/75"
+                  aria-label={`Quitar foto ${i + 1}`}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+                {i === 0 ? (
+                  <span className="absolute inset-x-1.5 bottom-1.5 rounded-lg bg-white/90 py-1 text-center text-[11px] font-semibold text-neutral-900">
+                    Portada
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => hacerPortada(f.id)}
+                    disabled={enviando}
+                    className="absolute inset-x-1.5 bottom-1.5 rounded-lg bg-black/60 py-1 text-center text-[11px] font-medium text-white transition hover:bg-black/75"
+                  >
+                    Hacer portada
+                  </button>
+                )}
+              </div>
+            ))}
+            {fotos.length < MAX_FOTOS && (
+              <label className="flex aspect-[3/4] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 text-neutral-500 transition hover:border-neutral-400">
+                {fotos.length === 0 ? <Camera className="h-6 w-6" /> : <ImagePlus className="h-6 w-6" />}
+                <span className="px-2 text-center text-xs font-medium">
+                  {fotos.length === 0 ? 'Agregar fotos' : 'Otra foto'}
                 </span>
-              </>
-            ) : archivo ? (
-              <>
-                <ImageIcon className="h-6 w-6" />
-                <span className="px-2 text-center text-[11px] leading-tight">Foto lista</span>
-              </>
-            ) : (
-              <>
-                <Camera className="h-6 w-6" />
-                <span className="text-xs font-medium">Agregar foto</span>
-              </>
+                <input
+                  type="file"
+                  accept="image/*,.heic,.heif"
+                  multiple
+                  disabled={enviando}
+                  onChange={(e) => {
+                    agregarFotos(e.target.files);
+                    e.target.value = '';
+                  }}
+                  className="sr-only"
+                />
+              </label>
             )}
-            <input
-              type="file"
-              accept="image/*,.heic,.heif"
-              onChange={(e) => elegirFoto(e.target.files?.[0] ?? null)}
-              className="sr-only"
-            />
-          </label>
+          </div>
+        </div>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <div>
+        <div className="grid grid-cols-[1fr_8rem] gap-3">
+          <div className="min-w-0">
               <label htmlFor="titulo" className={claseEtiqueta}>Nombre</label>
               <input
                 id="titulo"
@@ -144,7 +195,6 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
                 />
               </div>
             </div>
-          </div>
         </div>
 
         <div>

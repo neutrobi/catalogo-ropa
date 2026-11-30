@@ -17,7 +17,7 @@ export interface AccionesAdmin {
 interface Props {
   producto: Producto;
   admin: AccionesAdmin | null;
-  onVerImagen: (producto: Producto) => void;
+  onVerImagen: (producto: Producto, indice: number) => void;
 }
 
 type Panel = 'vender' | 'reponer' | null;
@@ -30,22 +30,7 @@ export function TarjetaProducto({ producto: p, admin, onVerImagen }: Props) {
   return (
     <article className="flex flex-col">
       <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-neutral-100">
-        <button
-          type="button"
-          onClick={() => onVerImagen(p)}
-          className="block h-full w-full cursor-zoom-in"
-          aria-label={`Ver foto de ${p.titulo}`}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={p.imagen_url}
-            alt={p.titulo}
-            loading="lazy"
-            className={`h-full w-full object-cover transition duration-300 ${
-              agotado || !p.visible ? 'opacity-50 grayscale' : ''
-            }`}
-          />
-        </button>
+        <Galeria producto={p} apagada={agotado || !p.visible} onVer={(i) => onVerImagen(p, i)} subirPuntos={Boolean(admin)} />
         <div className="pointer-events-none absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
           {agotado && <Etiqueta>Agotado</Etiqueta>}
           {admin && !p.visible && (
@@ -85,6 +70,67 @@ export function TarjetaProducto({ producto: p, admin, onVerImagen }: Props) {
         )}
       </div>
     </article>
+  );
+}
+
+/** Fotos del artículo: se deslizan con el dedo y al tocar una se abre en grande. */
+function Galeria({
+  producto: p,
+  apagada,
+  onVer,
+  subirPuntos,
+}: {
+  producto: Producto;
+  apagada: boolean;
+  onVer: (indice: number) => void;
+  /** En modo administradora los puntos van más arriba para no chocar con la barra de acciones. */
+  subirPuntos: boolean;
+}) {
+  const [actual, setActual] = useState(0);
+  const varias = p.imagenes.length > 1;
+
+  return (
+    <>
+      <div
+        className="no-scrollbar flex h-full w-full snap-x snap-mandatory overflow-x-auto"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setActual(Math.round(el.scrollLeft / el.clientWidth));
+        }}
+      >
+        {p.imagenes.map((url, i) => (
+          <button
+            key={url}
+            type="button"
+            onClick={() => onVer(i)}
+            className="block h-full w-full shrink-0 cursor-zoom-in snap-center"
+            aria-label={varias ? `Ver foto ${i + 1} de ${p.titulo}` : `Ver foto de ${p.titulo}`}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={url}
+              alt={i === 0 ? p.titulo : `${p.titulo}, foto ${i + 1}`}
+              loading="lazy"
+              draggable={false}
+              className={`h-full w-full object-cover transition duration-300 ${apagada ? 'opacity-50 grayscale' : ''}`}
+            />
+          </button>
+        ))}
+      </div>
+      {varias && (
+        <div
+          className={`pointer-events-none absolute inset-x-0 flex justify-center gap-1 ${subirPuntos ? 'bottom-13' : 'bottom-2.5'}`}
+          aria-hidden
+        >
+          {p.imagenes.map((url, i) => (
+            <span
+              key={url}
+              className={`h-1.5 rounded-full shadow-sm transition-all ${i === actual ? 'w-4 bg-white' : 'w-1.5 bg-white/60'}`}
+            />
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
