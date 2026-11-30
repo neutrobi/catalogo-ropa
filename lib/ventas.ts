@@ -49,6 +49,51 @@ export async function actualizarVenta(id: number, cambios: CambiosVenta): Promis
   return normalizarVenta(data);
 }
 
+// ---- Clientas ----
+
+/** id del <datalist> con los nombres sugeridos. */
+export const LISTA_CLIENTAS = 'clientas-sugeridas';
+
+/** Clave para comparar nombres sin importar mayúsculas, acentos ni espacios de más. */
+export function claveNombre(nombre: string) {
+  return nombre
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Si el nombre ya existe escrito de otra forma, devuelve el que ya estaba; si no, el escrito (limpio). */
+export function canonizarNombre(nombre: string, existentes: string[]) {
+  const limpio = nombre.replace(/\s+/g, ' ').trim();
+  if (!limpio) return '';
+  const clave = claveNombre(limpio);
+  return existentes.find((c) => claveNombre(c) === clave) ?? limpio;
+}
+
+/** Nombres de clientas de ventas anteriores, sin repetir, de la más reciente a la más antigua. */
+export async function obtenerClientas(): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('ventas')
+    .select('cliente')
+    .not('cliente', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(2000);
+  if (error) throw error;
+
+  const vistas = new Set<string>();
+  const nombres: string[] = [];
+  for (const { cliente } of data ?? []) {
+    const nombre = String(cliente ?? '').trim();
+    const clave = claveNombre(nombre);
+    if (!clave || vistas.has(clave)) continue;
+    vistas.add(clave);
+    nombres.push(nombre);
+  }
+  return nombres;
+}
+
 export async function cancelarVenta(id: number) {
   const { error } = await supabase.rpc('cancelar_venta', { p_venta_id: id });
   if (error) throw error;

@@ -5,6 +5,7 @@ import { Eye, EyeOff, Loader2, MessageCircle, PackagePlus, Pencil, ShoppingBag }
 import type { Producto } from '@/lib/supabase';
 import { formatearPrecio } from '@/lib/config';
 import { estaAgotado, fechaOcultamiento, linkApartar, visibleParaClientas } from '@/lib/productos';
+import { LISTA_CLIENTAS } from '@/lib/ventas';
 import { Contador } from './Contador';
 
 export interface AccionesAdmin {
@@ -243,6 +244,7 @@ function PanelesAdmin({ producto: p, admin }: { producto: Producto; admin: Accio
               onChange={(e) => setCliente(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && !ocupado && confirmar()}
               placeholder="¿A quién?"
+              list={LISTA_CLIENTAS}
               aria-label="Nombre de la clienta (opcional)"
               autoComplete="off"
               maxLength={60}

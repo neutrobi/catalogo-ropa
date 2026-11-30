@@ -5,11 +5,14 @@ import { AlertCircle, Loader2, Pencil, RefreshCw, TrendingDown, TrendingUp, Undo
 import type { Venta } from '@/lib/supabase';
 import { formatearPrecio, mensajeError } from '@/lib/config';
 import {
+  LISTA_CLIENTAS,
   NOMBRE_ACTUAL,
   NOMBRE_ANTERIOR,
   actualizarVenta,
   agrupar,
+  canonizarNombre,
   cancelarVenta,
+  claveNombre,
   pendienteDe,
   precioLista,
   etiquetaPeriodo,
@@ -23,6 +26,10 @@ interface Props {
   /** Se llama cuando cambia el inventario (al cancelar una venta). */
   onInventarioCambiado: () => void;
   avisar: (tipo: 'exito' | 'error', mensaje: string) => void;
+  /** Nombres conocidos, para unificar cómo se escriben. */
+  clientas: string[];
+  /** Se llama con el nombre guardado en una venta, para sumarlo a las sugerencias. */
+  onClienta: (nombre: string) => void;
 }
 
 const PERIODOS: { valor: Periodo; texto: string }[] = [
@@ -34,7 +41,7 @@ const PERIODOS: { valor: Periodo; texto: string }[] = [
 const fmtHora = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit' });
 const fmtDiaHora = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
+export function ReporteVentas({ onInventarioCambiado, avisar, clientas, onClienta }: Props) {
   const [periodo, setPeriodo] = useState<Periodo>('dia');
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -80,14 +87,19 @@ export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
   const nombreElegido = seleccion === 0 ? NOMBRE_ACTUAL[periodo] : etiquetaPeriodo(elegido.inicio, periodo);
   const porCobrar = ventas.filter((v) => pendienteDe(v) > 0);
   const totalPorCobrar = porCobrar.reduce((suma, v) => suma + pendienteDe(v), 0);
+  const deudas = agruparPorClienta(porCobrar);
   const fila = (v: Venta, conFecha: boolean) => (
     <FilaVenta
       key={v.id}
       venta={v}
       conFecha={conFecha}
       onDeshacer={deshacer}
-      onActualizada={alActualizar}
+      onActualizada={(actualizada) => {
+        alActualizar(actualizada);
+        if (actualizada.cliente) onClienta(actualizada.cliente);
+      }}
       avisar={avisar}
+      clientas={clientas}
     />
   );
 
@@ -162,7 +174,22 @@ export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
                 <span>Por cobrar</span>
                 <span className="text-sm normal-case tracking-normal tabular-nums">{formatearPrecio(totalPorCobrar)}</span>
               </h2>
-              <ul className="divide-y divide-amber-100">{porCobrar.map((v) => fila(v, true))}</ul>
+              {deudas.map((d) => (
+                <div key={d.clave} className="border-t border-amber-100">
+                  <p className="flex items-baseline justify-between gap-3 px-5 pb-1 pt-3 text-sm">
+                    <span className={`truncate font-semibold ${d.nombre ? 'text-neutral-900' : 'text-neutral-500'}`}>
+                      {d.nombre ?? 'Sin nombre'}
+                      <span className="ml-1.5 text-xs font-normal text-neutral-500">
+                        · {d.ventas.length} {d.ventas.length === 1 ? 'venta' : 'ventas'}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-semibold text-amber-800 tabular-nums">
+                      Debe {formatearPrecio(d.debe)}
+                    </span>
+                  </p>
+                  <ul className="divide-y divide-amber-100/70">{d.ventas.map((v) => fila(v, true))}</ul>
+                </div>
+              ))}
             </section>
           )}
 
@@ -219,18 +246,33 @@ export function ReporteVentas({ onInventarioCambiado, avisar }: Props) {
   );
 }
 
+/** Agrupa las ventas pendientes por clienta (mismo nombre aunque esté escrito distinto); las sin nombre al final. */
+function agruparPorClienta(ventas: Venta[]) {
+  const grupos = new Map<string, { clave: string; nombre: string | null; debe: number; ventas: Venta[] }>();
+  for (const v of ventas) {
+    const clave = v.cliente ? claveNombre(v.cliente) : '';
+    const g = grupos.get(clave) ?? { clave, nombre: v.cliente, debe: 0, ventas: [] };
+    g.debe += pendienteDe(v);
+    g.ventas.push(v);
+    grupos.set(clave, g);
+  }
+  return [...grupos.values()].sort((a, b) => (a.nombre ? 0 : 1) - (b.nombre ? 0 : 1) || b.debe - a.debe);
+}
+
 function FilaVenta({
   venta: v,
   conFecha,
   onDeshacer,
   onActualizada,
   avisar,
+  clientas,
 }: {
   venta: Venta;
   conFecha: boolean;
   onDeshacer: (v: Venta) => Promise<void>;
   onActualizada: (v: Venta) => void;
   avisar: Props['avisar'];
+  clientas: string[];
 }) {
   const [modo, setModo] = useState<'ver' | 'editar' | 'cancelar'>('ver');
   const [ocupado, setOcupado] = useState(false);
@@ -303,6 +345,7 @@ function FilaVenta({
       {modo === 'editar' && (
         <EditorVenta
           venta={v}
+          clientas={clientas}
           onCerrar={() => setModo('ver')}
           onGuardada={(actualizada) => {
             onActualizada(actualizada);
@@ -342,10 +385,12 @@ const aTexto = (n: number) => String(Math.round(n * 100) / 100);
 /** Edita clienta, total cobrado (descuentos) y lo pagado (pagos parciales). */
 function EditorVenta({
   venta: v,
+  clientas,
   onCerrar,
   onGuardada,
 }: {
   venta: Venta;
+  clientas: string[];
   onCerrar: () => void;
   onGuardada: (v: Venta) => void;
 }) {
@@ -369,7 +414,8 @@ function EditorVenta({
     setGuardando(true);
     setError(null);
     try {
-      onGuardada(await actualizarVenta(v.id, { cliente, total: totalNum, pagado: pagadoNum }));
+      const nombre = canonizarNombre(cliente, clientas);
+      onGuardada(await actualizarVenta(v.id, { cliente: nombre, total: totalNum, pagado: pagadoNum }));
     } catch (err) {
       setError(mensajeError(err, 'No se pudo guardar la venta.'));
       setGuardando(false);
@@ -388,6 +434,7 @@ function EditorVenta({
           value={cliente}
           onChange={(e) => setCliente(e.target.value)}
           placeholder="Nombre"
+          list={LISTA_CLIENTAS}
           maxLength={60}
           autoComplete="off"
           className={claseCampo}

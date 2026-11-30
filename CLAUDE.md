@@ -42,7 +42,7 @@ Las migraciones están en `supabase/` y se corren a mano en el SQL Editor; Claud
 |---|---|---|
 | `002_inventario_y_ventas.sql` | `stock`, `visible`, `agotado_at`; tabla `ventas`; funciones `registrar_venta`, `reponer_stock`, `cancelar_venta`; política RLS para clientas | Aplicada |
 | `003_varias_fotos.sql` | Columna `imagenes text[]` (máx. 3); `imagen_url` = portada | Aplicada |
-| `004_ventas_editables.sql` | `ventas.cliente`, `ventas.pagado`; `total` deja de ser calculado (descuentos); `registrar_venta` recibe `p_cliente` | Pendiente |
+| `004_ventas_editables.sql` | `ventas.cliente`, `ventas.pagado`; `total` deja de ser calculado (descuentos); `registrar_venta` recibe `p_cliente` | Aplicada |
 
 Reglas importantes:
 - **Clientas (rol `anon`):** la política RLS solo deja ver artículos `visible` que tengan piezas o que se hayan agotado hace
@@ -56,7 +56,11 @@ Reglas importantes:
 
 ## Mapa del código
 
-- `app/page.tsx`: página única. Vista de clientas y modo administradora, con pestañas Catálogo/Ventas y filtros por estado y categoría.
+- `components/Catalogo.tsx`: toda la app (cliente). Vista de clientas y modo administradora, con pestañas Catálogo/Ventas
+  y filtros por estado y categoría. La usan `app/page.tsx` (`/`) y `app/p/[id]/page.tsx`.
+- `app/p/[id]/page.tsx`: enlace directo a un artículo. Abre el catálogo con ese artículo en grande y genera
+  la vista previa (título con precio y foto) para WhatsApp. Lee con la llave anon, así que los artículos ocultos
+  no tienen vista previa. Con Cache Components, `params` va dentro de `<Suspense>` y la consulta usa `'use cache'`.
 - `app/layout.tsx` y `app/opengraph-image.tsx`: metadatos e imagen para compartir de 1200x630.
 - `lib/config.ts`: nombre de la tienda, WhatsApp, categorías, formato de precio y mensajes de error en español.
 - `lib/productos.ts`: lectura y orden del catálogo, publicar/editar/borrar (incluye las fotos en Storage), ventas y visibilidad.
@@ -84,5 +88,7 @@ Reglas importantes:
 4. Inventario por piezas, ocultar/mostrar, agotados visibles 3 días, reporte de ventas, edición y visor de fotos.
 5. Hasta 3 fotos por artículo con carrusel en la tarjeta y en el visor.
 6. Ventas editables: nombre de la clienta, descuentos y pagos parciales con sección «Por cobrar».
+7. Enlace directo por artículo (`/p/[id]`) con botón Compartir en el visor; autocompletado de clientas
+   (los nombres se unifican sin importar mayúsculas ni acentos) y «Por cobrar» agrupado por clienta.
 
 Pendiente sugerido: agregar la URL de producción en Supabase → Authentication → URL Configuration, si aún no está.

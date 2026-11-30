@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, MessageCircle, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MessageCircle, Share2, X } from 'lucide-react';
 import type { Producto } from '@/lib/supabase';
 import { formatearPrecio } from '@/lib/config';
 import { estaAgotado, linkApartar } from '@/lib/productos';
@@ -12,13 +12,14 @@ interface Props {
   indiceInicial?: number;
   onCerrar: () => void;
   mostrarApartar: boolean;
+  avisar: (tipo: 'exito' | 'error', mensaje: string) => void;
 }
 
 /**
  * Fotos en pantalla completa; se cambia de foto deslizando, con las flechas o con las miniaturas.
  * Se cierra con la X, tocando fuera de la foto, con Esc o con "atrás" del teléfono.
  */
-export function VisorImagen({ producto: p, indiceInicial = 0, onCerrar, mostrarApartar }: Props) {
+export function VisorImagen({ producto: p, indiceInicial = 0, onCerrar, mostrarApartar, avisar }: Props) {
   const fotos = p.imagenes;
   const varias = fotos.length > 1;
   const [actual, setActual] = useState(Math.min(indiceInicial, fotos.length - 1));
@@ -72,6 +73,25 @@ export function VisorImagen({ producto: p, indiceInicial = 0, onCerrar, mostrarA
   const cerrar = () => history.back();
   const agotado = estaAgotado(p);
 
+  /** Comparte el enlace directo del artículo (menú del teléfono) o lo copia si no se puede. */
+  async function compartir() {
+    const url = `${location.origin}/p/${p.id}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: p.titulo, text: `${p.titulo} · ${formatearPrecio(p.precio)}`, url });
+      } catch {
+        // La persona cerró el menú de compartir: no es un error.
+      }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      avisar('exito', 'Enlace copiado');
+    } catch {
+      avisar('error', 'No se pudo copiar el enlace.');
+    }
+  }
+
   return (
     <div
       role="dialog"
@@ -88,14 +108,24 @@ export function VisorImagen({ producto: p, indiceInicial = 0, onCerrar, mostrarA
             </p>
           )}
         </div>
-        <button
-          onClick={cerrar}
-          autoFocus
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
-          aria-label="Cerrar foto"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <button
+            onClick={compartir}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+            aria-label={`Compartir ${p.titulo}`}
+            title="Compartir"
+          >
+            <Share2 className="h-[18px] w-[18px]" />
+          </button>
+          <button
+            onClick={cerrar}
+            autoFocus
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 transition hover:bg-white/20"
+            aria-label="Cerrar foto"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
       </div>
 
       <div className="relative min-h-0 flex-1">
