@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { CloudOff, Lock, LogOut, MessageCircle, Plus, RefreshCw, ShoppingBag, X } from 'lucide-react';
+import { CloudOff, Lock, LogOut, MessageCircle, Plus, RefreshCw, ShoppingBag, Smartphone, X } from 'lucide-react';
+import { InvitacionApp, usePuedeInstalar } from '@/components/InvitacionApp';
 import { supabase, type Producto, type Venta } from '@/lib/supabase';
 import { CATEGORIAS, NOMBRE_TIENDA, formatearPrecio, linkWhatsApp, mensajeError, type Categoria } from '@/lib/config';
 import { estaAgotado, obtenerProductos, reordenar, visibleParaClientas } from '@/lib/productos';
@@ -84,6 +85,8 @@ export function Catalogo({ abrirProducto }: Props) {
   const [editando, setEditando] = useState<Producto | null>(null);
   const [verImagen, setVerImagen] = useState<{ producto: Producto; indice: number } | null>(null);
   const [clientas, setClientas] = useState<string[]>([]);
+  const [abrirInvitacion, setAbrirInvitacion] = useState(0);
+  const puedeInstalar = usePuedeInstalar();
   const { avisos, avisar, cerrar } = useAvisos();
   const conectado = useSyncExternalStore(estadoConexion.suscribir, estadoConexion.valor, estadoConexion.valorServidor);
   const pendientes = useSyncExternalStore(conteoPendientes.suscribir, conteoPendientes.valor, conteoPendientes.valorServidor);
@@ -529,8 +532,18 @@ export function Catalogo({ abrirProducto }: Props) {
           >
             <MessageCircle className="h-4 w-4" /> Escribir por WhatsApp
           </a>
+          {puedeInstalar && (
+            <button
+              onClick={() => setAbrirInvitacion((n) => n + 1)}
+              className="mx-auto mt-5 flex items-center gap-1.5 text-xs font-medium text-neutral-500 underline-offset-4 hover:underline"
+            >
+              <Smartphone className="h-3.5 w-3.5" /> Instalar app en tu celular
+            </button>
+          )}
         </footer>
       )}
+
+      {!esAdmin && <InvitacionApp pausada={Boolean(verImagen) || panel !== null} abrirManual={abrirInvitacion} />}
 
       {verImagen && (
         <VisorImagen
