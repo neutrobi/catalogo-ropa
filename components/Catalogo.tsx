@@ -1,20 +1,27 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { Lock, LogOut, MessageCircle, Plus, RefreshCw, ShoppingBag, X } from 'lucide-react';
-import { supabase, type Producto } from '@/lib/supabase';
+import { CloudOff, Lock, LogOut, MessageCircle, Plus, RefreshCw, ShoppingBag, X } from 'lucide-react';
+import { supabase, type Producto, type Venta } from '@/lib/supabase';
 import { CATEGORIAS, NOMBRE_TIENDA, formatearPrecio, linkWhatsApp, mensajeError, type Categoria } from '@/lib/config';
+import { estaAgotado, obtenerProductos, reordenar, visibleParaClientas } from '@/lib/productos';
 import {
-  borrarProducto,
-  cambiarVisible,
-  estaAgotado,
-  obtenerProductos,
-  registrarVenta,
-  reordenar,
-  reponerStock,
-  visibleParaClientas,
-} from '@/lib/productos';
+  borrarSeguro,
+  cambiarVisibleSeguro,
+  catalogoGuardado,
+  conVentaCancelada,
+  conteoPendientes,
+  estadoConexion,
+  guardarCatalogo,
+  guardarDato,
+  hayPendientes,
+  leerDato,
+  reponerSeguro,
+  sincronizar,
+  venderSeguro,
+  type ResultadoSincronizacion,
+} from '@/lib/sincronizacion';
 import { Avisos, useAvisos } from '@/components/Avisos';
 import { PanelLogin } from '@/components/PanelLogin';
 import { FormularioProducto } from '@/components/FormularioProducto';
@@ -39,6 +46,32 @@ interface Props {
   abrirProducto?: string;
 }
 
+/**
+ * Catálogo del servidor o, si no hay conexión, la copia guardada en el teléfono.
+ * Con cambios pendientes se usa la copia, porque ya los tiene aplicados.
+ */
+async function obtenerCatalogo(): Promise<Producto[]> {
+  if (await hayPendientes()) {
+    const copia = await catalogoGuardado();
+    if (copia) return reordenar(copia);
+  }
+  try {
+    return await obtenerProductos();
+  } catch (error) {
+    const copia = await catalogoGuardado();
+    if (copia) return reordenar(copia);
+    throw error;
+  }
+}
+
+/** Registra el service worker que permite abrir la tienda sin conexión (solo en producción). */
+function registrarServiceWorker() {
+  if (process.env.NODE_ENV !== 'production' || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
+}
+
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+
 export function Catalogo({ abrirProducto }: Props) {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -52,10 +85,15 @@ export function Catalogo({ abrirProducto }: Props) {
   const [verImagen, setVerImagen] = useState<{ producto: Producto; indice: number } | null>(null);
   const [clientas, setClientas] = useState<string[]>([]);
   const { avisos, avisar, cerrar } = useAvisos();
+  const conectado = useSyncExternalStore(estadoConexion.suscribir, estadoConexion.valor, estadoConexion.valorServidor);
+  const pendientes = useSyncExternalStore(conteoPendientes.suscribir, conteoPendientes.valor, conteoPendientes.valorServidor);
+  // Evita guardar la copia local antes de haber cargado el catálogo.
+  const catalogoListo = useRef(false);
 
   function cargar() {
-    return obtenerProductos()
+    return obtenerCatalogo()
       .then((lista) => {
+        catalogoListo.current = true;
         setProductos(lista);
         setErrorCarga(false);
       })
@@ -64,8 +102,10 @@ export function Catalogo({ abrirProducto }: Props) {
   }
 
   useEffect(() => {
-    obtenerProductos()
+    registrarServiceWorker();
+    obtenerCatalogo()
       .then((lista) => {
+        catalogoListo.current = true;
         setProductos(lista);
         // Enlace compartido: abre directo la foto del artículo.
         const compartido = abrirProducto && lista.find((p) => String(p.id) === abrirProducto);
@@ -73,24 +113,73 @@ export function Catalogo({ abrirProducto }: Props) {
       })
       .catch(() => setErrorCarga(true))
       .finally(() => setCargando(false));
-    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
-    const { data } = supabase.auth.onAuthStateChange((_evento, sesion) => {
+    // Sin conexión la sesión vencida no se puede renovar: se usa la administradora guardada en el teléfono.
+    supabase.auth.getSession().then(async ({ data }) => {
+      const usuario = data.session?.user ?? null;
+      if (usuario) guardarDato('usuario', usuario);
+      else if (!navigator.onLine) {
+        const guardado = await leerDato<User>('usuario');
+        if (guardado) return setUser(guardado);
+      }
+      setUser(usuario);
+    });
+    const { data } = supabase.auth.onAuthStateChange((evento, sesion) => {
+      if (sesion?.user) guardarDato('usuario', sesion.user);
+      else if (evento === 'SIGNED_OUT') guardarDato('usuario', null);
+      else if (!navigator.onLine) return;
       setUser(sesion?.user ?? null);
       // Al entrar o salir cambia lo que permite ver la base (ocultos, agotados antiguos).
-      obtenerProductos().then(setProductos).catch(() => {});
+      obtenerCatalogo()
+        .then((lista) => {
+          catalogoListo.current = true;
+          setProductos(lista);
+        })
+        .catch(() => {});
     });
     return () => data.subscription.unsubscribe();
     // Solo al montar: el artículo compartido se abre una vez.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Nombres de clientas anteriores para el autocompletado (solo administradora).
+  // Copia local del catálogo para poder abrirlo sin conexión.
+  useEffect(() => {
+    if (catalogoListo.current) guardarCatalogo(productos);
+  }, [productos]);
+
+  // Nombres de clientas anteriores para el autocompletado (solo administradora); sin conexión, los guardados.
   useEffect(() => {
     if (!user) return;
     obtenerClientas()
-      .then(setClientas)
-      .catch(() => {});
+      .then((lista) => {
+        setClientas(lista);
+        guardarDato('clientas', lista);
+      })
+      .catch(() => leerDato<string[]>('clientas').then((guardadas) => guardadas && setClientas(guardadas)));
   }, [user]);
+
+  // Avisa qué se subió y recarga con lo que quedó en el servidor.
+  const ultimoResultado = useRef<ResultadoSincronizacion | null>(null);
+  const alSincronizar = useEffectEvent((resultado: ResultadoSincronizacion) => {
+    if (resultado === ultimoResultado.current) return;
+    ultimoResultado.current = resultado;
+    if (resultado.subidos > 0) {
+      avisar('exito', `Listo: se ${resultado.subidos === 1 ? 'subió 1 cambio' : `subieron ${resultado.subidos} cambios`} guardados sin conexión`);
+    }
+    for (const fallo of resultado.fallidos) avisar('error', `No se pudo subir «${fallo.descripcion}»: ${fallo.mensaje}`);
+    if (resultado.subidos > 0 || resultado.fallidos.length > 0) {
+      cargar();
+      if (user) obtenerClientas().then(setClientas).catch(() => {});
+    }
+  });
+
+  // Con conexión y cambios guardados: se suben ya, y se reintenta cada 30 s por si la señal es inestable.
+  useEffect(() => {
+    if (!conectado || pendientes === 0) return;
+    const intentar = () => sincronizar().then(alSincronizar).catch(() => {});
+    intentar();
+    const intervalo = setInterval(intentar, 30_000);
+    return () => clearInterval(intervalo);
+  }, [conectado, pendientes]);
 
   function recordarClienta(nombre: string) {
     if (!nombre) return;
@@ -105,6 +194,11 @@ export function Catalogo({ abrirProducto }: Props) {
   }
 
   async function salir() {
+    // Los cambios guardados necesitan la sesión para subirse.
+    if (pendientes > 0) {
+      avisar('error', 'Tienes cambios sin subir. Espera a tener conexión antes de cerrar sesión.');
+      return;
+    }
     await supabase.auth.signOut();
     setPanel(null);
     setVista('catalogo');
@@ -115,31 +209,42 @@ export function Catalogo({ abrirProducto }: Props) {
   const reemplazar = (actualizado: Producto) =>
     setProductos((actuales) => reordenar(actuales.map((p) => (p.id === actualizado.id ? actualizado : p))));
 
-  function alPublicar(producto: Producto) {
+  /** Texto del aviso: si quedó en el teléfono, se aclara que se sube después. */
+  const conNota = (texto: string, enCola: boolean) =>
+    enCola ? `${texto} · se subirá al volver la conexión` : texto;
+
+  function alPublicar(producto: Producto, enCola: boolean) {
     setProductos((actuales) => reordenar([producto, ...actuales]));
     setPanel(null);
     setFiltro('Todo');
     setEstado('todos');
-    avisar('exito', 'Artículo publicado');
+    avisar('exito', conNota('Artículo publicado', enCola));
   }
 
-  function alEditar(producto: Producto) {
+  function alEditar(producto: Producto, enCola: boolean) {
     reemplazar(producto);
     setPanel(null);
     setEditando(null);
-    avisar('exito', 'Cambios guardados');
+    avisar('exito', conNota('Cambios guardados', enCola));
   }
 
   async function eliminar(producto: Producto) {
     try {
-      await borrarProducto(producto);
+      const { enCola } = await borrarSeguro(producto);
       setProductos((actuales) => actuales.filter((p) => p.id !== producto.id));
       setPanel(null);
       setEditando(null);
-      avisar('exito', 'Artículo eliminado');
-    } catch {
-      avisar('error', 'No se pudo eliminar. Intenta de nuevo.');
+      avisar('exito', conNota('Artículo eliminado', enCola));
+    } catch (e) {
+      avisar('error', mensajeError(e, 'No se pudo eliminar. Intenta de nuevo.'));
     }
+  }
+
+  /** Una venta cancelada sin conexión: sus piezas regresan al artículo en pantalla. */
+  function alCancelarVentaSinConexion(venta: Venta) {
+    setProductos((actuales) =>
+      reordenar(actuales.map((p) => (p.id === venta.producto_id ? conVentaCancelada(p, venta) : p)))
+    );
   }
 
   function cerrarPanel() {
@@ -152,14 +257,14 @@ export function Catalogo({ abrirProducto }: Props) {
       // Si ya existe con otra escritura ("ana lopez" → "Ana López"), se usa la que ya estaba.
       const cliente = canonizarNombre(escrito, clientas);
       try {
-        const actualizado = await registrarVenta(producto.id, cantidad, cliente);
+        const { valor: actualizado, enCola } = await venderSeguro(producto, cantidad, cliente);
         reemplazar(actualizado);
         recordarClienta(cliente);
         const total = formatearPrecio(producto.precio * cantidad);
         const aQuien = cliente ? ` a ${cliente}` : '';
         avisar(
           'exito',
-          `Venta de ${total}${aQuien} registrada${estaAgotado(actualizado) ? ' · Agotado' : ''}`
+          conNota(`Venta de ${total}${aQuien} registrada${estaAgotado(actualizado) ? ' · Agotado' : ''}`, enCola)
         );
         return true;
       } catch (e) {
@@ -169,8 +274,9 @@ export function Catalogo({ abrirProducto }: Props) {
     },
     async onReponer(producto, cantidad) {
       try {
-        reemplazar(await reponerStock(producto.id, cantidad));
-        avisar('exito', `${cantidad} ${cantidad === 1 ? 'pieza agregada' : 'piezas agregadas'}`);
+        const { valor, enCola } = await reponerSeguro(producto, cantidad);
+        reemplazar(valor);
+        avisar('exito', conNota(plural(cantidad, 'pieza agregada', 'piezas agregadas'), enCola));
         return true;
       } catch (e) {
         avisar('error', mensajeError(e, 'No se pudieron agregar las piezas.'));
@@ -181,8 +287,8 @@ export function Catalogo({ abrirProducto }: Props) {
       const visible = !producto.visible;
       reemplazar({ ...producto, visible });
       try {
-        await cambiarVisible(producto.id, visible);
-        avisar('exito', visible ? 'Ahora las clientas lo ven' : 'Oculto para las clientas');
+        const { enCola } = await cambiarVisibleSeguro(producto, visible);
+        avisar('exito', conNota(visible ? 'Ahora las clientas lo ven' : 'Oculto para las clientas', enCola));
       } catch (e) {
         reemplazar(producto);
         avisar('error', mensajeError(e, 'No se pudo actualizar.'));
@@ -252,6 +358,31 @@ export function Catalogo({ abrirProducto }: Props) {
             </button>
           )}
         </div>
+
+        {(!conectado || (esAdmin && pendientes > 0)) && (
+          <div className="mx-auto max-w-5xl px-4 pb-1.5" role="status">
+            <div
+              className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs ${
+                conectado ? 'bg-sky-50 text-sky-800' : 'bg-amber-50 text-amber-900'
+              }`}
+            >
+              {conectado ? (
+                <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              ) : (
+                <CloudOff className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="min-w-0">
+                {conectado
+                  ? `Subiendo ${plural(pendientes, 'cambio guardado', 'cambios guardados')}…`
+                  : esAdmin
+                    ? pendientes > 0
+                      ? `Sin conexión · ${plural(pendientes, 'cambio guardado', 'cambios guardados')} en el teléfono. Se subirán solos al volver la señal.`
+                      : 'Sin conexión · puedes seguir trabajando; los cambios se guardan en el teléfono.'
+                    : 'Sin conexión · estás viendo la última versión guardada del catálogo.'}
+              </span>
+            </div>
+          </div>
+        )}
 
         {esAdmin && (
           <div className="mx-auto max-w-5xl px-4 pb-2 pt-1">
@@ -336,7 +467,7 @@ export function Catalogo({ abrirProducto }: Props) {
         {enVentas ? (
           <div className="mx-auto max-w-xl">
             <ReporteVentas
-              onInventarioCambiado={cargar}
+              onInventarioCambiado={(venta, enCola) => (enCola ? alCancelarVentaSinConexion(venta) : cargar())}
               avisar={avisar}
               clientas={clientas}
               onClienta={recordarClienta}

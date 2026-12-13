@@ -81,7 +81,7 @@ function esHeic(archivo: File) {
 }
 
 // Convierte HEIC/HEIF de iPhone a JPEG y comprime a ~250 KB / 1080px.
-async function prepararImagen(archivo: File): Promise<File> {
+export async function prepararImagen(archivo: File): Promise<File> {
   let origen = archivo;
 
   if (esHeic(archivo)) {
@@ -103,7 +103,8 @@ async function prepararImagen(archivo: File): Promise<File> {
   return imageCompression(origen, {
     maxSizeMB: 0.25,
     maxWidthOrHeight: 1080,
-    useWebWorker: true,
+    // El worker de la librería se descarga de un CDN: sin conexión se comprime en la página.
+    useWebWorker: typeof navigator === 'undefined' || navigator.onLine,
     fileType: 'image/jpeg',
   });
 }
@@ -123,7 +124,10 @@ interface DatosProducto {
   fotos: FotoProducto[];
 }
 
-export type NuevoProducto = DatosProducto;
+export type NuevoProducto = DatosProducto & {
+  /** Id elegido en el teléfono (para artículos creados sin conexión); si falta, lo asigna la base. */
+  id?: string;
+};
 export type CambiosProducto = DatosProducto;
 
 /** Sube los archivos nuevos y devuelve las URLs en el mismo orden, más las rutas subidas por si hay que deshacer. */
@@ -158,6 +162,7 @@ export async function publicarProducto(nuevo: NuevoProducto): Promise<Producto> 
   const { data, error } = await supabase
     .from('productos')
     .insert({
+      ...(nuevo.id ? { id: nuevo.id } : {}),
       titulo: nuevo.titulo,
       precio: nuevo.precio,
       categoria: nuevo.categoria,

@@ -1,6 +1,6 @@
 @AGENTS.md
 
-# LucyShop: catálogo de ropa
+# ModaShop: catálogo de ropa
 
 Catálogo pensado para el celular. La administradora publica ropa, zapatos y accesorios, y las clientas
 apartan por WhatsApp. El enlace se comparte por WhatsApp, así que importan la vista previa (Open Graph) y la vista móvil.
@@ -28,7 +28,7 @@ apartan por WhatsApp. El enlace se comparte por WhatsApp, así que importan la v
 - **Vercel:** proyecto `neutrobis-projects/catalogo-ropa`, conectado a GitHub (`neutrobi/catalogo-ropa`, rama `main`).
   **Cada push a `main` se despliega solo.** Producción: https://catalogo-ropa-wheat-theta.vercel.app
 - **Variables de entorno.** Las `NEXT_PUBLIC_*` se meten en el código al compilar:
-  - Son `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_WHATSAPP_NUMBER` (solo dígitos, con 52 de México) y `NEXT_PUBLIC_STORE_NAME=LucyShop`.
+  - Son `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_WHATSAPP_NUMBER` (solo dígitos, con 52 de México) y `NEXT_PUBLIC_STORE_NAME=ModaShop`.
   - Viven en `.env.local`, que Git ignora, **y** en Vercel. Si cambian en local, hay que cambiarlas también en Vercel y volver a desplegar.
   - Para cambiar un valor: `npx vercel env update NOMBRE --environment production --value X --yes`.
     `vercel env rm` pide aprobación humana; mejor usar `update`.
@@ -65,6 +65,14 @@ Reglas importantes:
 - `lib/config.ts`: nombre de la tienda, WhatsApp, categorías, formato de precio y mensajes de error en español.
 - `lib/productos.ts`: lectura y orden del catálogo, publicar/editar/borrar (incluye las fotos en Storage), ventas y visibilidad.
 - `lib/ventas.ts`: reporte de ventas por día, semana y mes.
+- Sin conexión:
+  - `lib/sincronizacion.ts`: las acciones de la administradora (`venderSeguro`, `publicarSeguro`, etc.) se intentan
+    en línea; sin red se guardan en una cola y se aplican en pantalla. `sincronizar()` sube la cola en orden al volver la
+    conexión (reintenta cada 30 s); lo que el servidor rechaza se avisa y se descarta.
+  - `lib/almacen.ts`: IndexedDB (`cola`, `datos` con copia del catálogo/ventas/clientas/usuario, `fotos` comprimidas).
+  - `public/sw.js`: service worker (solo en producción; `next dev` no lo usa). Guarda la app y las fotos.
+    Si cambia, subir `VERSION`. Para probarlo: `npx next build` y `npx next start -p 3005`.
+  - `app/manifest.ts`, `app/icon.tsx`, `app/apple-icon.tsx`: la tienda se puede instalar en la pantalla de inicio.
 - `components/`:
   - `TarjetaProducto`: galería deslizable y barra de administradora (Vender/Reponer, Ocultar, Editar).
   - `FormularioProducto`: alta y edición, hasta 3 fotos.
@@ -84,11 +92,12 @@ Reglas importantes:
 
 1. Catálogo base con Supabase y WhatsApp.
 2. Sin `alert`/`confirm`, diseño pulido, avisos tipo toast.
-3. Marca LucyShop, metadatos Open Graph e imagen para compartir.
+3. Marca ModaShop, metadatos Open Graph e imagen para compartir.
 4. Inventario por piezas, ocultar/mostrar, agotados visibles 3 días, reporte de ventas, edición y visor de fotos.
 5. Hasta 3 fotos por artículo con carrusel en la tarjeta y en el visor.
 6. Ventas editables: nombre de la clienta, descuentos y pagos parciales con sección «Por cobrar».
 7. Enlace directo por artículo (`/p/[id]`) con botón Compartir en el visor; autocompletado de clientas
    (los nombres se unifican sin importar mayúsculas ni acentos) y «Por cobrar» agrupado por clienta.
+8. Nombre ModaShop. Modo sin conexión para la administradora (cola de cambios que se sube sola) y app instalable.
 
 Pendiente sugerido: agregar la URL de producción en Supabase → Authentication → URL Configuration, si aún no está.

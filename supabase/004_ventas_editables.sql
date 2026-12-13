@@ -1,5 +1,5 @@
 -- ============================================================
--- LucyShop · Ventas editables: clienta, descuentos y pagos parciales
+-- ModaShop · Ventas editables: clienta, descuentos y pagos parciales
 -- Ejecutar una sola vez en Supabase → SQL Editor → Run.
 -- Es seguro volver a ejecutarlo.
 -- ============================================================

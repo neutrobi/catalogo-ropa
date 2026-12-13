@@ -1,5 +1,5 @@
 -- ============================================================
--- LucyShop · Inventario, visibilidad y registro de ventas
+-- ModaShop · Inventario, visibilidad y registro de ventas
 -- Ejecutar una sola vez en Supabase → SQL Editor → Run.
 -- Es seguro volver a ejecutarlo (usa IF NOT EXISTS / OR REPLACE).
 -- ============================================================

@@ -4,14 +4,16 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Camera, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import type { Producto } from '@/lib/supabase';
 import { CATEGORIAS, mensajeError, type Categoria } from '@/lib/config';
-import { MAX_FOTOS, actualizarProducto, publicarProducto, type FotoProducto } from '@/lib/productos';
+import { MAX_FOTOS, type FotoProducto } from '@/lib/productos';
+import { editarSeguro, publicarSeguro } from '@/lib/sincronizacion';
 import { Contador } from './Contador';
 import { claseBotonPrimario, claseBotonSecundario, claseCampo, claseEtiqueta } from './estilos';
 
 interface Props {
   /** Si viene, el formulario edita ese artículo; si no, da de alta uno nuevo. */
   producto?: Producto | null;
-  onGuardado: (producto: Producto) => void;
+  /** enCola: se guardó en el teléfono y se subirá al volver la conexión. */
+  onGuardado: (producto: Producto, enCola: boolean) => void;
   onCerrar: () => void;
   /** Solo en edición: elimina el artículo. */
   onEliminar?: (producto: Producto) => Promise<void>;
@@ -91,8 +93,8 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
     setEnviando(true);
     setError(null);
     try {
-      const guardado = producto ? await actualizarProducto(producto, datos) : await publicarProducto(datos);
-      onGuardado(guardado);
+      const { valor, enCola } = producto ? await editarSeguro(producto, datos) : await publicarSeguro(datos);
+      onGuardado(valor, enCola);
     } catch (err) {
       setError(mensajeError(err, editando ? 'No se pudieron guardar los cambios.' : 'No se pudo publicar el artículo.'));
     } finally {

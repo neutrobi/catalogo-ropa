@@ -8,10 +8,8 @@ import {
   LISTA_CLIENTAS,
   NOMBRE_ACTUAL,
   NOMBRE_ANTERIOR,
-  actualizarVenta,
   agrupar,
   canonizarNombre,
-  cancelarVenta,
   claveNombre,
   pendienteDe,
   precioLista,
@@ -20,11 +18,12 @@ import {
   obtenerVentas,
   type Periodo,
 } from '@/lib/ventas';
+import { cancelarVentaSegura, editarVentaSegura, guardarDato, leerDato } from '@/lib/sincronizacion';
 import { claseBotonPrimario, claseBotonSecundario, claseCampo, claseEtiqueta } from './estilos';
 
 interface Props {
-  /** Se llama cuando cambia el inventario (al cancelar una venta). */
-  onInventarioCambiado: () => void;
+  /** Se llama cuando cambia el inventario (al cancelar una venta); enCola si fue sin conexión. */
+  onInventarioCambiado: (venta: Venta, enCola: boolean) => void;
   avisar: (tipo: 'exito' | 'error', mensaje: string) => void;
   /** Nombres conocidos, para unificar cómo se escriben. */
   clientas: string[];
@@ -48,32 +47,49 @@ export function ReporteVentas({ onInventarioCambiado, avisar, clientas, onClient
   const [error, setError] = useState<string | null>(null);
   const [seleccion, setSeleccion] = useState(0);
 
-  useEffect(() => {
-    obtenerVentas(inicioHistorial())
-      .then(setVentas)
-      .catch((e) => setError(mensajeError(e, 'No se pudieron cargar las ventas.')))
+  // Sin conexión se muestran las últimas ventas guardadas en el teléfono.
+  function cargarVentas() {
+    return obtenerVentas(inicioHistorial())
+      .then((lista) => {
+        setVentas(lista);
+        guardarDato('ventas', lista);
+      })
+      .catch(async (e) => {
+        const guardadas = await leerDato<Venta[]>('ventas');
+        if (guardadas) setVentas(guardadas);
+        else setError(mensajeError(e, 'No se pudieron cargar las ventas.'));
+      })
       .finally(() => setCargando(false));
+  }
+
+  useEffect(() => {
+    cargarVentas();
   }, []);
 
   function recargar() {
     setCargando(true);
     setError(null);
-    obtenerVentas(inicioHistorial())
-      .then(setVentas)
-      .catch((e) => setError(mensajeError(e, 'No se pudieron cargar las ventas.')))
-      .finally(() => setCargando(false));
+    cargarVentas();
+  }
+
+  function cambiarVentas(cambio: (actuales: Venta[]) => Venta[]) {
+    setVentas((actuales) => {
+      const nuevas = cambio(actuales);
+      guardarDato('ventas', nuevas);
+      return nuevas;
+    });
   }
 
   function alActualizar(venta: Venta) {
-    setVentas((actuales) => actuales.map((v) => (v.id === venta.id ? venta : v)));
+    cambiarVentas((actuales) => actuales.map((v) => (v.id === venta.id ? venta : v)));
   }
 
   async function deshacer(venta: Venta) {
     try {
-      await cancelarVenta(venta.id);
-      setVentas((actuales) => actuales.filter((v) => v.id !== venta.id));
-      onInventarioCambiado();
-      avisar('exito', 'Venta cancelada y piezas devueltas');
+      const { enCola } = await cancelarVentaSegura(venta);
+      cambiarVentas((actuales) => actuales.filter((v) => v.id !== venta.id));
+      onInventarioCambiado(venta, enCola);
+      avisar('exito', enCola ? 'Venta cancelada · se subirá al volver la conexión' : 'Venta cancelada y piezas devueltas');
     } catch (e) {
       avisar('error', mensajeError(e, 'No se pudo cancelar la venta.'));
     }
@@ -347,10 +363,10 @@ function FilaVenta({
           venta={v}
           clientas={clientas}
           onCerrar={() => setModo('ver')}
-          onGuardada={(actualizada) => {
+          onGuardada={(actualizada, enCola) => {
             onActualizada(actualizada);
             setModo('ver');
-            avisar('exito', 'Venta actualizada');
+            avisar('exito', enCola ? 'Venta actualizada · se subirá al volver la conexión' : 'Venta actualizada');
           }}
         />
       )}
@@ -392,7 +408,7 @@ function EditorVenta({
   venta: Venta;
   clientas: string[];
   onCerrar: () => void;
-  onGuardada: (v: Venta) => void;
+  onGuardada: (v: Venta, enCola: boolean) => void;
 }) {
   const lista = precioLista(v);
   const [cliente, setCliente] = useState(v.cliente ?? '');
@@ -415,7 +431,8 @@ function EditorVenta({
     setError(null);
     try {
       const nombre = canonizarNombre(cliente, clientas);
-      onGuardada(await actualizarVenta(v.id, { cliente: nombre, total: totalNum, pagado: pagadoNum }));
+      const { valor, enCola } = await editarVentaSegura(v, { cliente: nombre, total: totalNum, pagado: pagadoNum });
+      onGuardada(valor, enCola);
     } catch (err) {
       setError(mensajeError(err, 'No se pudo guardar la venta.'));
       setGuardando(false);
