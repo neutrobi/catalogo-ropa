@@ -190,18 +190,24 @@ function PanelesAdmin({ producto: p, admin }: { producto: Producto; admin: Accio
   return (
     <>
       {/* Barra de acciones sobre la foto */}
-      <div className="absolute inset-x-2 bottom-2 flex gap-1.5">
+      {/* Se adapta al ancho de la tarjeta: en celulares angostos se quita el ícono y se juntan los botones. */}
+      <div className="@container absolute inset-x-2 bottom-2">
+        <div className="flex gap-1 @min-[10rem]:gap-1.5">
         <button
           onClick={() => abrir(agotado ? 'reponer' : 'vender')}
-          className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-white/95 text-xs font-semibold text-neutral-900 shadow-sm backdrop-blur transition hover:bg-white active:scale-[0.98]"
+          className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-white/95 px-0.5 text-[11px] font-semibold @min-[8.5rem]:px-1 @min-[8.5rem]:text-xs text-neutral-900 shadow-sm backdrop-blur transition hover:bg-white active:scale-[0.98]"
         >
-          {agotado ? <PackagePlus className="h-3.5 w-3.5" /> : <ShoppingBag className="h-3.5 w-3.5" />}
-          {agotado ? 'Reponer' : 'Vender'}
+          {agotado ? (
+            <PackagePlus className="hidden h-3.5 w-3.5 shrink-0 @min-[10rem]:block" />
+          ) : (
+            <ShoppingBag className="hidden h-3.5 w-3.5 shrink-0 @min-[10rem]:block" />
+          )}
+          <span className="truncate">{agotado ? 'Reponer' : 'Vender'}</span>
         </button>
         <button
           onClick={alternarVisible}
           disabled={ocupado}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/95 text-neutral-700 shadow-sm backdrop-blur transition hover:bg-white active:scale-[0.98] disabled:opacity-60"
+          className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-full bg-white/95 text-neutral-700 shadow-sm backdrop-blur transition hover:bg-white active:scale-[0.98] disabled:opacity-60 @min-[10rem]:w-9"
           aria-label={p.visible ? `Ocultar ${p.titulo}` : `Mostrar ${p.titulo}`}
           title={p.visible ? 'Ocultar a clientas' : 'Mostrar a clientas'}
         >
@@ -209,12 +215,13 @@ function PanelesAdmin({ producto: p, admin }: { producto: Producto; admin: Accio
         </button>
         <button
           onClick={() => admin.onEditar(p)}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/95 text-neutral-700 shadow-sm backdrop-blur transition hover:bg-white active:scale-[0.98]"
+          className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-full bg-white/95 text-neutral-700 shadow-sm backdrop-blur transition hover:bg-white active:scale-[0.98] @min-[10rem]:w-9"
           aria-label={`Editar ${p.titulo}`}
           title="Editar"
         >
           <Pencil className="h-3.5 w-3.5" />
         </button>
+        </div>
       </div>
 
       {panel && (
