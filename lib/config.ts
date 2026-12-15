@@ -33,5 +33,10 @@ export function mensajeError(err: unknown, porDefecto: string) {
   if (/invalid login credentials/i.test(mensaje)) return 'Correo o contraseña incorrectos.';
   if (/email not confirmed/i.test(mensaje)) return 'Este correo aún no está confirmado.';
   if (/failed to fetch|network/i.test(mensaje)) return 'Sin conexión. Revisa tu internet e intenta de nuevo.';
-  return mensaje || porDefecto;
+  if (/row-level security|permission denied/i.test(mensaje)) return 'Tu cuenta no tiene permiso para hacer este cambio.';
+  if (mensaje) return mensaje;
+  // Errores sin texto (p. ej. una imagen que el navegador no pudo abrir): se muestra al menos su tipo.
+  console.error(porDefecto, err);
+  const tipo = err instanceof Event ? `evento ${err.type}` : err && typeof err === 'object' ? err.constructor?.name : typeof err;
+  return tipo ? `${porDefecto} (detalle: ${tipo})` : porDefecto;
 }

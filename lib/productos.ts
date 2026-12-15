@@ -100,13 +100,61 @@ export async function prepararImagen(archivo: File): Promise<File> {
     }
   }
 
-  return imageCompression(origen, {
-    maxSizeMB: 0.25,
-    maxWidthOrHeight: 1080,
-    // El worker de la librería se descarga de un CDN: sin conexión se comprime en la página.
-    useWebWorker: typeof navigator === 'undefined' || navigator.onLine,
-    fileType: 'image/jpeg',
-  });
+  try {
+    return await imageCompression(origen, {
+      maxSizeMB: 0.25,
+      maxWidthOrHeight: 1080,
+      // El worker de la librería se descarga de un CDN: sin conexión se comprime en la página.
+      useWebWorker: typeof navigator === 'undefined' || navigator.onLine,
+      fileType: 'image/jpeg',
+    });
+  } catch (error) {
+    // Fotos muy grandes (cámaras de 50-200 MP) o con formato raro pueden agotar la memoria del celular.
+    // Segundo intento: el navegador la reduce al abrirla, que gasta mucha menos memoria.
+    try {
+      return await reducirConBitmap(origen);
+    } catch {
+      console.error('No se pudo preparar la foto', archivo.name, archivo.type, archivo.size, error);
+      const mb = (archivo.size / 1024 / 1024).toFixed(1);
+      throw new Error(
+        `No se pudo procesar la foto «${archivo.name}» (${archivo.type || 'formato desconocido'}, ${mb} MB). ` +
+          'Prueba con otra foto o tómale una captura de pantalla y sube la captura.'
+      );
+    }
+  }
+}
+
+/** Reduce la foto a 1080 px con createImageBitmap (sin cargarla completa en memoria) y la guarda como JPEG. */
+async function reducirConBitmap(archivo: Blob): Promise<File> {
+  const LADO = 1080;
+  // Solo las medidas: la etiqueta <img> las da sin decodificar la foto completa.
+  const url = URL.createObjectURL(archivo);
+  const medidas = await new Promise<{ w: number; h: number }>((ok, mal) => {
+    const img = new Image();
+    img.onload = () => ok({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => mal(new Error('No se pudo abrir la foto'));
+    img.src = url;
+  }).finally(() => URL.revokeObjectURL(url));
+  const escala = Math.min(1, LADO / Math.max(medidas.w, medidas.h));
+  const ancho = Math.max(1, Math.round(medidas.w * escala));
+  const alto = Math.max(1, Math.round(medidas.h * escala));
+
+  const bitmap = await createImageBitmap(archivo, { resizeWidth: ancho, resizeHeight: alto, resizeQuality: 'high' });
+  const lienzo = document.createElement('canvas');
+  lienzo.width = ancho;
+  lienzo.height = alto;
+  const ctx = lienzo.getContext('2d');
+  if (!ctx) throw new Error('Sin lienzo');
+  ctx.fillStyle = '#ffffff'; // Fondo blanco para fotos PNG con transparencia.
+  ctx.fillRect(0, 0, ancho, alto);
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+
+  for (const calidad of [0.8, 0.65, 0.5]) {
+    const blob = await new Promise<Blob | null>((ok) => lienzo.toBlob(ok, 'image/jpeg', calidad));
+    if (blob && (blob.size <= 300 * 1024 || calidad === 0.5)) return new File([blob], 'foto.jpg', { type: 'image/jpeg' });
+  }
+  throw new Error('No se pudo convertir a JPEG');
 }
 
 export const MAX_FOTOS = 3;
