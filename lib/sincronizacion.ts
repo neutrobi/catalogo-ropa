@@ -233,6 +233,13 @@ export async function catalogoGuardado(): Promise<Producto[] | null> {
   return resultado;
 }
 
+/** Al cerrar sesión: quita del teléfono las ventas, los nombres de clientas y la copia con artículos ocultos. */
+export async function borrarDatosPrivados() {
+  for (const llave of ['ventas', 'clientas', 'usuario', 'productos']) {
+    await almacen.borrar('datos', llave).catch(() => {});
+  }
+}
+
 export const guardarDato = (llave: string, valor: unknown) => almacen.guardar('datos', valor, llave).catch(() => {});
 export const leerDato = <T>(llave: string) => almacen.leer<T>('datos', llave).catch(() => undefined);
 

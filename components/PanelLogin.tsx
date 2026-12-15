@@ -17,12 +17,20 @@ export function PanelLogin({ onCerrar }: { onCerrar: () => void }) {
     setEnviando(true);
     setError(null);
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    setEnviando(false);
     if (error) {
-      setError(mensajeError(error, 'No se pudo iniciar sesión.'));
-    } else {
-      onCerrar();
+      setEnviando(false);
+      return setError(mensajeError(error, 'No se pudo iniciar sesión.'));
     }
+    // Solo la cuenta registrada como administradora puede entrar (migración 005).
+    // Si la función aún no existe en la base, se deja pasar para no bloquearte antes de correr el SQL.
+    const { data: esAdministradora, error: errorRol } = await supabase.rpc('es_administradora');
+    if (!errorRol && esAdministradora === false) {
+      await supabase.auth.signOut();
+      setEnviando(false);
+      return setError('Esta cuenta no tiene permiso para administrar el catálogo.');
+    }
+    setEnviando(false);
+    onCerrar();
   }
 
   return (

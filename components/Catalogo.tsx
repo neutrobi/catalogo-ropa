@@ -8,6 +8,7 @@ import { supabase, type Producto, type Venta } from '@/lib/supabase';
 import { CATEGORIAS, NOMBRE_TIENDA, formatearPrecio, linkWhatsApp, mensajeError, type Categoria } from '@/lib/config';
 import { estaAgotado, obtenerProductos, reordenar, visibleParaClientas } from '@/lib/productos';
 import {
+  borrarDatosPrivados,
   borrarSeguro,
   cambiarVisibleSeguro,
   catalogoGuardado,
@@ -202,6 +203,8 @@ export function Catalogo({ abrirProducto }: Props) {
       avisar('error', 'Tienes cambios sin subir. Espera a tener conexión antes de cerrar sesión.');
       return;
     }
+    // Que en el teléfono no queden ventas ni nombres de clientas al salir.
+    await borrarDatosPrivados();
     await supabase.auth.signOut();
     setPanel(null);
     setVista('catalogo');

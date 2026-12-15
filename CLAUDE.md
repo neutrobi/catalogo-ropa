@@ -43,6 +43,10 @@ Las migraciones están en `supabase/` y se corren a mano en el SQL Editor; Claud
 | `002_inventario_y_ventas.sql` | `stock`, `visible`, `agotado_at`; tabla `ventas`; funciones `registrar_venta`, `reponer_stock`, `cancelar_venta`; política RLS para clientas | Aplicada |
 | `003_varias_fotos.sql` | Columna `imagenes text[]` (máx. 3); `imagen_url` = portada | Aplicada |
 | `004_ventas_editables.sql` | `ventas.cliente`, `ventas.pagado`; `total` deja de ser calculado (descuentos); `registrar_venta` recibe `p_cliente` | Aplicada |
+| `005_solo_administradora.sql` | Tabla `administradoras` y función `es_administradora()`; reglas RESTRICTIVAS en `productos`, `ventas` y fotos del bucket para que otra cuenta con sesión no pueda administrar | Aplicada |
+
+Seguridad: el registro de cuentas de Supabase debe estar **desactivado** (Authentication → Sign In / Providers →
+«Allow new users to sign up»). Las reglas originales daban todos los permisos a cualquier `authenticated`.
 
 Reglas importantes:
 - **Clientas (rol `anon`):** la política RLS solo deja ver artículos `visible` que tengan piezas o que se hayan agotado hace
@@ -99,5 +103,8 @@ Reglas importantes:
 7. Enlace directo por artículo (`/p/[id]`) con botón Compartir en el visor; autocompletado de clientas
    (los nombres se unifican sin importar mayúsculas ni acentos) y «Por cobrar» agrupado por clienta.
 8. Nombre ModaShop. Modo sin conexión para la administradora (cola de cambios que se sube sola) y app instalable.
+9. Invitación para que las clientas instalen la app; barra de administradora legible en celulares angostos.
+10. Auditoría de seguridad (método de cloudflare/security-audit-skill): registro de cuentas desactivado, solo
+    las cuentas de `administradoras` administran, datos privados borrados del teléfono al salir y cabeceras anti-iframe.
 
 Pendiente sugerido: agregar la URL de producción en Supabase → Authentication → URL Configuration, si aún no está.
