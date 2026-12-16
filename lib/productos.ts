@@ -113,12 +113,13 @@ export async function prepararImagen(archivo: File): Promise<File> {
     // Segundo intento: el navegador la reduce al abrirla, que gasta mucha menos memoria.
     try {
       return await reducirConBitmap(origen);
-    } catch {
-      console.error('No se pudo preparar la foto', archivo.name, archivo.type, archivo.size, error);
+    } catch (error2) {
+      console.error('No se pudo preparar la foto', archivo.name, archivo.type, archivo.size, error, error2);
       const mb = (archivo.size / 1024 / 1024).toFixed(1);
+      const motivo = [error, error2].map((e) => (e instanceof Error ? e.name : typeof e)).join('/');
       throw new Error(
-        `No se pudo procesar la foto «${archivo.name}» (${archivo.type || 'formato desconocido'}, ${mb} MB). ` +
-          'Prueba con otra foto o tómale una captura de pantalla y sube la captura.'
+        `No se pudo procesar la foto «${archivo.name}» (${archivo.type || 'formato desconocido'}, ${mb} MB; ${motivo}). ` +
+          'Quítala y vuelve a elegirla; si sigue igual, tómale una captura de pantalla y sube la captura.'
       );
     }
   }

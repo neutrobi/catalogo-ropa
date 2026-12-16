@@ -19,6 +19,12 @@ interface Props {
   onEliminar?: (producto: Producto) => Promise<void>;
 }
 
+/** Copia el archivo elegido a memoria, para no depender del permiso de lectura del teléfono. */
+async function copiarEnMemoria(archivo: File): Promise<File> {
+  const bytes = await archivo.arrayBuffer();
+  return new File([bytes], archivo.name, { type: archivo.type, lastModified: archivo.lastModified });
+}
+
 interface FotoForm {
   id: string;
   foto: FotoProducto;
@@ -48,18 +54,29 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, []);
 
-  function agregarFotos(lista: FileList | null) {
-    if (!lista?.length) return;
+  async function agregarFotos(lista: File[]) {
+    if (!lista.length) return;
     const espacio = MAX_FOTOS - fotos.length;
-    const nuevas = Array.from(lista)
-      .slice(0, espacio)
-      .map((archivo) => {
-        const vista = URL.createObjectURL(archivo);
-        urlsLocales.current.add(vista);
-        return { id: vista, foto: archivo, vista };
-      });
+    // En Android el permiso para leer una foto elegida caduca al poco tiempo: se copia a memoria
+    // ahora mismo para que al publicar (minutos después) se pueda seguir leyendo.
+    const copias = await Promise.allSettled(lista.slice(0, espacio).map(copiarEnMemoria));
+    const nuevas = copias.flatMap((r) => {
+      if (r.status === 'rejected') return [];
+      const vista = URL.createObjectURL(r.value);
+      urlsLocales.current.add(vista);
+      return [{ id: vista, foto: r.value, vista }];
+    });
     setFotos((actuales) => [...actuales, ...nuevas].slice(0, MAX_FOTOS));
-    setError(lista.length > espacio ? `Solo caben ${MAX_FOTOS} fotos por artículo.` : null);
+
+    const fallidas = copias.filter((r) => r.status === 'rejected').length;
+    if (fallidas) {
+      setError(
+        `No se pudo leer ${fallidas === 1 ? 'una foto' : `${fallidas} fotos`} del teléfono. ` +
+          'Si está en Google Fotos sin descargar, conéctate a internet o descárgala primero y vuelve a elegirla.'
+      );
+    } else {
+      setError(lista.length > espacio ? `Solo caben ${MAX_FOTOS} fotos por artículo.` : null);
+    }
   }
 
   function quitarFoto(id: string) {
@@ -159,9 +176,11 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
                   accept="image/*,.heic,.heif"
                   multiple
                   disabled={enviando}
-                  onChange={(e) => {
-                    agregarFotos(e.target.files);
-                    e.target.value = '';
+                  onChange={async (e) => {
+                    const input = e.currentTarget;
+                    // Primero se leen las fotos y después se limpia el campo (limpiarlo antes puede soltar el permiso).
+                    await agregarFotos(Array.from(input.files ?? []));
+                    input.value = '';
                   }}
                   className="sr-only"
                 />
