@@ -8,6 +8,8 @@ interface DatosVistaPrevia {
   titulo: string;
   precio: number;
   talla: string | null;
+  /** No existe hasta correr la migración 006. */
+  descripcion?: string | null;
   imagen_url: string;
 }
 
@@ -25,7 +27,7 @@ async function obtenerVistaPrevia(id: string): Promise<DatosVistaPrevia | null> 
 
   try {
     const respuesta = await fetch(
-      `${url}/rest/v1/productos?select=titulo,precio,talla,imagen_url&id=eq.${encodeURIComponent(id)}&limit=1`,
+      `${url}/rest/v1/productos?select=*&id=eq.${encodeURIComponent(id)}&limit=1`,
       { headers: { apikey: llave, Authorization: `Bearer ${llave}` } }
     );
     if (!respuesta.ok) return null;
@@ -42,7 +44,12 @@ export async function generateMetadata({ params }: PageProps<'/p/[id]'>): Promis
   if (!p) return {};
 
   const titulo = `${p.titulo} · ${formatearPrecio(p.precio)}`;
-  const descripcion = [p.talla && `Talla ${p.talla}`, `Apártalo por WhatsApp en ${NOMBRE_TIENDA}`]
+  const resumen = p.descripcion?.trim().replace(/\s+/g, ' ');
+  const descripcion = [
+    p.talla && `Talla ${p.talla}`,
+    resumen && (resumen.length > 140 ? `${resumen.slice(0, 139)}…` : resumen),
+    `Apártalo por WhatsApp en ${NOMBRE_TIENDA}`,
+  ]
     .filter(Boolean)
     .join(' · ');
   const imagen = { url: p.imagen_url, alt: p.titulo };

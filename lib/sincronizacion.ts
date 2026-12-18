@@ -262,6 +262,7 @@ function conDatos(base: Producto, datos: DatosArticulo, imagenes: string[]): Pro
   return {
     ...base,
     ...datos,
+    descripcion: datos.descripcion ?? base.descripcion,
     vendido: agotado,
     agotado_at: agotado ? (estaAgotado(base) ? base.agotado_at : new Date().toISOString()) : null,
     imagenes,
@@ -319,6 +320,7 @@ export function publicarSeguro(nuevo: NuevoProducto) {
         id,
         created_at: new Date().toISOString(),
         ...datos,
+        descripcion: datos.descripcion ?? '',
         imagen_url: '',
         imagenes: [],
         vendido: false,

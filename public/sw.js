@@ -1,7 +1,7 @@
 // Service worker de la tienda: guarda la app y las fotos para poder abrirla sin conexión.
 // Los datos (artículos, ventas y cambios pendientes) los guarda la propia app en IndexedDB.
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE_APP = `app-${VERSION}`;
 const CACHE_FOTOS = `fotos-${VERSION}`;
 const MAX_FOTOS = 300;
@@ -39,6 +39,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return; // La API de Supabase la maneja la app.
+  if (url.pathname.startsWith('/api/')) return; // Siempre directo a la red (p. ej. /api/version).
 
   // Páginas: primero la red (para tener siempre lo último); sin conexión, la guardada.
   if (request.mode === 'navigate') {

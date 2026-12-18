@@ -19,6 +19,9 @@ interface Props {
   onEliminar?: (producto: Producto) => Promise<void>;
 }
 
+/** Debe coincidir con la regla de la migración 006. */
+const MAX_DESCRIPCION = 600;
+
 /** Copia el archivo elegido a memoria, para no depender del permiso de lectura del teléfono. */
 async function copiarEnMemoria(archivo: File): Promise<File> {
   const bytes = await archivo.arrayBuffer();
@@ -42,6 +45,7 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
   const [precio, setPrecio] = useState(producto ? String(producto.precio) : '');
   const [categoria, setCategoria] = useState<Categoria>(producto?.categoria ?? 'Ropa');
   const [talla, setTalla] = useState(producto?.talla ?? '');
+  const [descripcion, setDescripcion] = useState(producto?.descripcion ?? '');
   const [piezas, setPiezas] = useState(producto?.stock ?? 1);
   const [enviando, setEnviando] = useState(false);
   const [confirmandoBorrado, setConfirmandoBorrado] = useState(false);
@@ -103,6 +107,7 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
       precio: precioNum,
       categoria,
       talla: talla.trim(),
+      descripcion: descripcion.trim(),
       stock: piezas,
       fotos: fotos.map((f) => f.foto),
     };
@@ -255,6 +260,26 @@ export function FormularioProducto({ producto, onGuardado, onCerrar, onEliminar 
             <span className={claseEtiqueta}>Piezas</span>
             <Contador valor={piezas} onCambio={setPiezas} min={editando ? 0 : 1} etiqueta="Piezas disponibles" />
           </div>
+        </div>
+
+        <div>
+          <label htmlFor="descripcion" className={claseEtiqueta}>
+            Descripción <span className="font-normal text-neutral-400">(opcional)</span>
+          </label>
+          <textarea
+            id="descripcion"
+            rows={3}
+            maxLength={MAX_DESCRIPCION}
+            placeholder="Tela, medidas, cómo queda, detalles…"
+            value={descripcion}
+            onChange={(e) => setDescripcion(e.target.value)}
+            className={`${claseCampo} h-auto resize-y py-2.5 leading-snug`}
+          />
+          {descripcion.length > MAX_DESCRIPCION - 100 && (
+            <p className="mt-1 text-right text-xs text-neutral-400">
+              {descripcion.length}/{MAX_DESCRIPCION}
+            </p>
+          )}
         </div>
 
         {editando && piezas === 0 && (

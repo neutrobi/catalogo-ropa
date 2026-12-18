@@ -15,6 +15,7 @@ function normalizar(fila: Partial<Producto> & Pick<Producto, 'id'>): Producto {
     imagenes,
     imagen_url: imagenes[0],
     precio: Number(p.precio),
+    descripcion: p.descripcion ?? '',
     stock,
     visible: p.visible ?? true,
     agotado_at: p.agotado_at ?? null,
@@ -168,6 +169,8 @@ interface DatosProducto {
   precio: number;
   categoria: Categoria;
   talla: string;
+  /** Opcional; puede faltar en cambios guardados sin conexión con una versión anterior de la app. */
+  descripcion?: string;
   stock: number;
   /** De 1 a 3 fotos en orden; la primera es la portada. */
   fotos: FotoProducto[];
@@ -216,6 +219,8 @@ export async function publicarProducto(nuevo: NuevoProducto): Promise<Producto> 
       precio: nuevo.precio,
       categoria: nuevo.categoria,
       talla: nuevo.talla,
+      // Solo si trae texto: así publicar sigue funcionando aunque falte correr la migración 006.
+      ...(nuevo.descripcion ? { descripcion: nuevo.descripcion } : {}),
       imagen_url: urls[0],
       imagenes: urls,
       stock: nuevo.stock,
@@ -258,6 +263,9 @@ export async function actualizarProducto(original: Producto, cambios: CambiosPro
       precio: cambios.precio,
       categoria: cambios.categoria,
       talla: cambios.talla,
+      ...(cambios.descripcion !== undefined && cambios.descripcion !== original.descripcion
+        ? { descripcion: cambios.descripcion }
+        : {}),
       stock: cambios.stock,
       vendido: agotado,
       agotado_at,

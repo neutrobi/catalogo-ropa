@@ -24,6 +24,8 @@ export function VisorImagen({ producto: p, indiceInicial = 0, onCerrar, mostrarA
   const varias = fotos.length > 1;
   const [actual, setActual] = useState(Math.min(indiceInicial, fotos.length - 1));
   const carrusel = useRef<HTMLDivElement>(null);
+  // La descripción se muestra en 2 renglones; al tocarla se ve completa.
+  const [descripcionCompleta, setDescripcionCompleta] = useState(false);
 
   const cerrarRef = useRef(onCerrar);
   useEffect(() => {
@@ -180,6 +182,19 @@ export function VisorImagen({ producto: p, indiceInicial = 0, onCerrar, mostrarA
             </button>
           ))}
         </div>
+      )}
+
+      {p.descripcion && (
+        <button
+          type="button"
+          onClick={() => setDescripcionCompleta((v) => !v)}
+          aria-expanded={descripcionCompleta}
+          className={`mx-4 mt-3 text-left text-sm leading-snug text-white/75 whitespace-pre-line ${
+            descripcionCompleta ? 'max-h-[35vh] overflow-y-auto' : 'line-clamp-2'
+          }`}
+        >
+          {p.descripcion}
+        </button>
       )}
 
       <div className="flex items-center justify-between gap-4 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">

@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // Versión de este despliegue (commit en Vercel); la app avisa o se recarga cuando hay una más nueva.
+  env: { NEXT_PUBLIC_VERSION: process.env.VERCEL_GIT_COMMIT_SHA ?? 'local' },
   partialPrefetching: true,
   // El service worker siempre se pide de nuevo para que las actualizaciones lleguen.
   async headers() {

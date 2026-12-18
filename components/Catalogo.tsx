@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { CloudOff, Lock, LogOut, MessageCircle, Plus, RefreshCw, ShoppingBag, Smartphone, X } from 'lucide-react';
+import { CloudOff, Lock, LogOut, MessageCircle, Plus, RefreshCw, ShoppingBag, Smartphone, Sparkles, X } from 'lucide-react';
 import { InvitacionApp, usePuedeInstalar } from '@/components/InvitacionApp';
 import { supabase, type Producto, type Venta } from '@/lib/supabase';
 import { CATEGORIAS, NOMBRE_TIENDA, formatearPrecio, linkWhatsApp, mensajeError, type Categoria } from '@/lib/config';
@@ -66,6 +66,20 @@ async function obtenerCatalogo(): Promise<Producto[]> {
   }
 }
 
+/** true si el servidor ya tiene publicada una versión distinta a la que está corriendo en esta pantalla. */
+async function hayVersionNueva() {
+  const actual = process.env.NEXT_PUBLIC_VERSION;
+  if (!actual || actual === 'local' || !navigator.onLine) return false;
+  try {
+    const respuesta = await fetch('/api/version', { cache: 'no-store' });
+    if (!respuesta.ok) return false;
+    const { version } = (await respuesta.json()) as { version?: string };
+    return Boolean(version) && version !== 'local' && version !== actual;
+  } catch {
+    return false;
+  }
+}
+
 /** Registra el service worker que permite abrir la tienda sin conexión (solo en producción). */
 function registrarServiceWorker() {
   if (process.env.NODE_ENV !== 'production' || !('serviceWorker' in navigator)) return;
@@ -87,6 +101,7 @@ export function Catalogo({ abrirProducto }: Props) {
   const [verImagen, setVerImagen] = useState<{ producto: Producto; indice: number } | null>(null);
   const [clientas, setClientas] = useState<string[]>([]);
   const [abrirInvitacion, setAbrirInvitacion] = useState(0);
+  const [versionNueva, setVersionNueva] = useState(false);
   const puedeInstalar = usePuedeInstalar();
   const { avisos, avisar, cerrar } = useAvisos();
   const conectado = useSyncExternalStore(estadoConexion.suscribir, estadoConexion.valor, estadoConexion.valorServidor);
@@ -184,6 +199,26 @@ export function Catalogo({ abrirProducto }: Props) {
     const intervalo = setInterval(intentar, 30_000);
     return () => clearInterval(intervalo);
   }, [conectado, pendientes]);
+
+  // Actualizaciones: la app instalada puede quedarse días abierta en el celular con el código viejo.
+  // Al volver a la app (y cada 15 min) se revisa si hay versión nueva: si no hay nada a medias se recarga
+  // sola; si hay un formulario o una foto abierta, o cambios por subir, se muestra el aviso «Actualizar».
+  const alHaberVersion = useEffectEvent(() => {
+    if (panel === null && !verImagen && pendientes === 0 && document.visibilityState === 'visible') location.reload();
+    else setVersionNueva(true);
+  });
+  useEffect(() => {
+    const revisar = () => {
+      if (document.visibilityState === 'visible') hayVersionNueva().then((nueva) => nueva && alHaberVersion());
+    };
+    revisar();
+    document.addEventListener('visibilitychange', revisar);
+    const intervalo = setInterval(revisar, 15 * 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', revisar);
+      clearInterval(intervalo);
+    };
+  }, []);
 
   function recordarClienta(nombre: string) {
     if (!nombre) return;
@@ -386,6 +421,21 @@ export function Catalogo({ abrirProducto }: Props) {
                       : 'Sin conexión · puedes seguir trabajando; los cambios se guardan en el teléfono.'
                     : 'Sin conexión · estás viendo la última versión guardada del catálogo.'}
               </span>
+            </div>
+          </div>
+        )}
+
+        {versionNueva && (
+          <div className="mx-auto max-w-5xl px-4 pb-1.5" role="status">
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1">Hay una versión nueva de la tienda.</span>
+              <button
+                onClick={() => location.reload()}
+                className="shrink-0 rounded-lg bg-emerald-900 px-2.5 py-1 font-semibold text-white"
+              >
+                Actualizar
+              </button>
             </div>
           </div>
         )}

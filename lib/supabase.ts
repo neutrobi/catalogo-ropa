@@ -13,6 +13,8 @@ export interface Producto {
   precio: number;
   categoria: Categoria;
   talla: string;
+  /** Texto libre opcional (tela, medidas, detalles); '' si no tiene. */
+  descripcion: string;
   /** Foto de portada (siempre igual a imagenes[0]). */
   imagen_url: string;
   /** De 1 a 3 fotos; la primera es la portada. */

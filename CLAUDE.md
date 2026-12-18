@@ -44,6 +44,7 @@ Las migraciones están en `supabase/` y se corren a mano en el SQL Editor; Claud
 | `003_varias_fotos.sql` | Columna `imagenes text[]` (máx. 3); `imagen_url` = portada | Aplicada |
 | `004_ventas_editables.sql` | `ventas.cliente`, `ventas.pagado`; `total` deja de ser calculado (descuentos); `registrar_venta` recibe `p_cliente` | Aplicada |
 | `005_solo_administradora.sql` | Tabla `administradoras` y función `es_administradora()`; reglas RESTRICTIVAS en `productos`, `ventas` y fotos del bucket para que otra cuenta con sesión no pueda administrar | Aplicada |
+| `006_descripcion.sql` | Columna `descripcion` (texto opcional, máx. 600; `MAX_DESCRIPCION` en `FormularioProducto` debe coincidir) | Aplicada |
 
 Seguridad: el registro de cuentas de Supabase debe estar **desactivado** (Authentication → Sign In / Providers →
 «Allow new users to sign up»). Las reglas originales daban todos los permisos a cualquier `authenticated`.
@@ -77,6 +78,9 @@ Reglas importantes:
   - `public/sw.js`: service worker (solo en producción; `next dev` no lo usa). Guarda la app y las fotos.
     Si cambia, subir `VERSION`. Para probarlo: `npx next build` y `npx next start -p 3005`.
   - `app/manifest.ts`, `app/icon.tsx`, `app/apple-icon.tsx`: la tienda se puede instalar en la pantalla de inicio.
+  - Actualizaciones: `NEXT_PUBLIC_VERSION` (commit de Vercel, en `next.config.ts`) va dentro del código y `/api/version`
+    responde la del despliegue vigente. `Catalogo` las compara al volver a la app y cada 15 min: se recarga sola si no hay
+    nada abierto ni cambios por subir; si no, muestra el aviso «Actualizar». En local vale `local` y no hace nada.
 - `components/`:
   - `TarjetaProducto`: galería deslizable y barra de administradora (Vender/Reponer, Ocultar, Editar).
   - `FormularioProducto`: alta y edición, hasta 3 fotos.
@@ -106,5 +110,7 @@ Reglas importantes:
 9. Invitación para que las clientas instalen la app; barra de administradora legible en celulares angostos.
 10. Auditoría de seguridad (método de cloudflare/security-audit-skill): registro de cuentas desactivado, solo
     las cuentas de `administradoras` administran, datos privados borrados del teléfono al salir y cabeceras anti-iframe.
+11. Fotos copiadas a memoria al elegirlas (en Android el permiso de lectura caduca), descripción opcional del
+    artículo y actualización automática de la app instalada.
 
 Pendiente sugerido: agregar la URL de producción en Supabase → Authentication → URL Configuration, si aún no está.
